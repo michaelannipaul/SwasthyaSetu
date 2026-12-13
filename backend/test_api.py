@@ -1,0 +1,149 @@
+"""Offline tests for authentication and the consent boundary."""
+
+from fastapi.testclient import TestClient
+
+import main
+from main import app
+
+client = TestClient(app)
+
+
+def _token(username="rahul_das", password="demo123"):
+    response = client.post(
+        "/api/auth/login",
+        json={"username": username, "password": password},
+    )
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
+def test_login_issues_identity_bound_to_verified_token():
+    token = _token()
+    response = client.get(
+        "/api/auth/me?user_id=anita_roy",
+        headers={"Authorization": "Bearer {}".format(token)},
+    )
+    assert response.status_code == 200
+    assert response.json()["user_id"] == "rahul_das"
+
+
+def test_invalid_credentials_are_rejected():
+    response = client.post(
+        "/api/auth/login",
+        json={"username": "rahul_das", "password": "not-the-demo-password"},
+    )
+    assert response.status_code == 401
+
+
+def test_visit_write_requires_explicit_consent():
+    response = client.post(
+        "/api/visits",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={
+            "consent": False,
+            "hospital": "Burdwan District Hospital",
+            "visit_date": "2026-12-13",
+            "diagnosis": "Clinician-entered demo diagnosis",
+            "medicines": [],
+            "allergies": [],
+            "tests": [],
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_visit_payload_accepts_iso_dates_optional_dose_and_tests(monkeypatch):
+    class Source:
+        id = "test-source"
+
+    monkeypatch.setattr(main, "remember", lambda user_id, record_text: Source())
+    response = client.post(
+        "/api/visits",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={
+            "consent": True,
+            "hospital": "Burdwan District Hospital",
+            "visit_date": "2026-12-13",
+            "diagnosis": "Clinician-entered demo diagnosis",
+            "medicines": [{"name": "Example medicine"}],
+            "allergies": ["Penicillin"],
+            "tests": [
+                {
+                    "name": "CBC",
+                    "date": "2026-12-13",
+                    "result": "Clinician-entered demo result",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["source_id"] == "test-source"
+
+
+def test_clash_check_route_alias_uses_proposal_checker(monkeypatch):
+    monkeypatch.setattr(
+        main.ai,
+        "check_proposal",
+        lambda *args: {
+            "alerts": [],
+            "safe_to_proceed": True,
+            "rationale": "No conflict found in the supplied test memory.",
+            "memory_text": "Nothing is known about this patient yet.",
+        },
+    )
+    response = client.post(
+        "/api/check-proposal",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={
+            "proposal": "Example medicine",
+            "kind": "medicine",
+            "reason": "Routine follow-up",
+            "language": "en",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["safe_to_proceed"] is True
+
+
+def test_brief_route_uses_brief_generator(monkeypatch):
+    monkeypatch.setattr(
+        main.ai,
+        "generate_brief",
+        lambda *args: {
+            "allergies": [],
+            "medications": [],
+            "recent_tests": [],
+            "summary": "No verified history is available. Confirm details with the patient.",
+            "source_notes": "No known facts.",
+            "memory_text": "Nothing is known about this patient yet.",
+        },
+    )
+    response = client.post(
+        "/api/brief",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={
+            "reason": "Routine follow-up",
+            "hospital": "Burdwan District Hospital",
+            "language": "en",
+        },
+    )
+    assert response.status_code == 200
+    assert isinstance(response.json()["summary"], str)
+
+
+def test_brief_route_exposes_rate_limit_message(monkeypatch):
+    def raise_rate_limit(*args):
+        raise main.ai.AIServiceError("Rate limit reached, wait a few seconds")
+
+    monkeypatch.setattr(main.ai, "generate_brief", raise_rate_limit)
+    response = client.post(
+        "/api/brief",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={
+            "reason": "Routine follow-up",
+            "hospital": "Burdwan District Hospital",
+            "language": "bn",
+        },
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Rate limit reached, wait a few seconds"
