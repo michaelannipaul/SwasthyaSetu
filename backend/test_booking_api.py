@@ -94,12 +94,6 @@ def test_doctor_completion_saves_patient_memory_before_marking_complete(monkeypa
         },
     )
     assert appointment.status_code == 201
-    saved = []
-    monkeypatch.setattr(
-        main,
-        "remember",
-        lambda space_id, note: saved.append((space_id, note)),
-    )
     response = client.post(
         "/api/appointments/{}/complete".format(appointment.json()["id"]),
         headers={"Authorization": "Bearer {}".format(_token("dr_burdwan"))},
@@ -141,9 +135,9 @@ def test_doctor_completion_saves_patient_memory_before_marking_complete(monkeypa
     assert result["referred"] is True
     assert result["referral_hospital"] == "SSKM Hospital Kolkata"
     assert result["completed_by_doctor"] == "dr_burdwan"
-    assert saved[0][0] == "phone_9000000002"
-    assert "Example medicine" in saved[0][1]
-    assert "Persistent respiratory symptoms" in saved[0][1]
+    sync = response.json()["memory_sync"]
+    assert sync["status"] == "synced"
+    assert main.db.list_memory_sync_items("9000000002") == []
 
 
 def test_doctor_brief_uses_the_selected_patients_geniffy_space(monkeypatch):
@@ -180,7 +174,7 @@ def test_doctor_brief_uses_the_selected_patients_geniffy_space(monkeypatch):
     assert brief_args[0][2] == "Burdwan District Hospital"
 
 
-def test_doctor_can_complete_a_visit_with_an_uploaded_report(monkeypatch):
+def test_doctor_completion_saves_upload_without_running_ocr(monkeypatch):
     appointment = client.post(
         "/api/appointments",
         headers={"Authorization": "Bearer {}".format(_token("anita_roy"))},
@@ -195,15 +189,8 @@ def test_doctor_can_complete_a_visit_with_an_uploaded_report(monkeypatch):
     monkeypatch.setattr(
         main.ai,
         "extract_prescription",
-        lambda *args: {
-            "medicines": [{"name": "Report medicine", "dose": "as written"}],
-            "allergies": [],
-            "tests": [{"name": "CBC", "date": "2026-12-15", "result": "Report result"}],
-            "notes": "",
-        },
+        lambda *args: (_ for _ in ()).throw(AssertionError("OCR must not run on submit")),
     )
-    saved = []
-    monkeypatch.setattr(main, "remember", lambda space_id, note: saved.append(note))
     response = client.post(
         "/api/appointments/{}/complete".format(appointment["id"]),
         headers={"Authorization": "Bearer {}".format(_token("dr_burdwan"))},
@@ -211,8 +198,11 @@ def test_doctor_can_complete_a_visit_with_an_uploaded_report(monkeypatch):
         files={"file": ("report.png", b"sample image", "image/png")},
     )
     assert response.status_code == 200
-    assert "Medicine: Report medicine; dose: as written" in saved[0]
-    assert "CBC" in saved[0]
+    assert response.json()["memory_sync_status"] == "synced"
+    documents = response.json()["appointment"]["documents"]
+    assert len(documents) == 1
+    assert documents[0]["filename"] == "report.png"
+    assert documents[0]["doc_type"] == "prescription"
 
 
 def test_doctor_cannot_complete_appointment_at_another_hospital():
@@ -236,6 +226,12 @@ def test_doctor_cannot_complete_appointment_at_another_hospital():
 
 
 def test_pathlab_order_completion_syncs_patient_and_next_doctor_visit(monkeypatch):
+    memory_writes = []
+    monkeypatch.setattr(
+        main,
+        "remember",
+        lambda space_id, payload: memory_writes.append((space_id, payload)),
+    )
     patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
     appointment = client.post(
         "/api/appointments",
@@ -248,12 +244,6 @@ def test_pathlab_order_completion_syncs_patient_and_next_doctor_visit(monkeypatc
             "triage_summary": "General medicine review.",
         },
     ).json()
-    saved_facts = []
-    monkeypatch.setattr(
-        main,
-        "remember",
-        lambda space_id, note: saved_facts.append((space_id, note)),
-    )
     doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
     completed_visit = client.post(
         "/api/appointments/{}/complete".format(appointment["id"]),
@@ -300,19 +290,145 @@ def test_pathlab_order_completion_syncs_patient_and_next_doctor_visit(monkeypatc
     )
     assert response.status_code == 200
     assert response.json()["lab_order"]["status"] == "completed"
-    assert "Hemoglobin" in saved_facts[-1][1]
-    assert saved_facts[-1][0] == "user_rahul_das"
+    assert response.json()["memory_sync_status"] == "synced"
+    assert len(memory_writes) == 2
+    lab_memory = memory_writes[-1][1]
+    assert "Hemoglobin" in lab_memory
+    assert memory_writes[-1][0] == "user_rahul_das"
     duplicate_test_warnings = main.ai._ensure_supported_alerts(
-        [], saved_facts[-1][1], "CBC", "test"
+        [], lab_memory, "CBC", "test"
     )
     assert duplicate_test_warnings[0]["severity"] == "amber"
+
+
+def test_multiple_documents_round_trip_across_patient_doctor_and_nurse(monkeypatch):
+    memory_writes = []
+    monkeypatch.setattr(
+        main,
+        "remember",
+        lambda space_id, payload: memory_writes.append((space_id, payload)),
+    )
+    monkeypatch.setattr(main, "get_context", lambda _space_id: [])
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+    nurse_headers = {"Authorization": "Bearer {}".format(_token("nurse_burdwan"))}
+    appointment = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Follow-up symptoms",
+            "extracted_keywords": ["follow-up"],
+            "triage_summary": "General medicine review.",
+        },
+    ).json()
+    visit_files = [
+        ("files", ("prescription-1.png", b"image-one", "image/png")),
+        ("files", ("prescription-2.webp", b"image-two", "image/webp")),
+        ("files", ("prescription.pdf", b"%PDF-1.7 rx", "application/pdf")),
+    ]
+    completed = client.post(
+        "/api/appointments/{}/complete".format(appointment["id"]),
+        headers=doctor_headers,
+        data={
+            "consent": "true",
+            "doctor_notes": "Monitor symptoms.",
+            "medicines": '[{"name":"Example medicine","dose":"10 mg","timing":"daily","duration":"5 days"}]',
+            "tests_ordered": "true",
+            "ordered_tests": '[{"name":"CBC","instructions":"Morning sample"}]',
+        },
+        files=visit_files,
+    )
+    assert completed.status_code == 200
+    prescriptions = completed.json()["appointment"]["documents"]
+    assert len(prescriptions) == 3
+    assert {item["doc_type"] for item in prescriptions} == {"prescription"}
+    assert completed.json()["memory_sync_status"] == "synced"
+
+    patient_appointments = client.get("/api/appointments", headers=patient_headers).json()["appointments"]
+    visit = next(item for item in patient_appointments if item["id"] == appointment["id"])
+    assert len(visit["documents"]) == 3
+    assert all("file_data" not in item for item in visit["documents"])
+
+    queued_orders = client.get("/api/lab-orders", headers=nurse_headers).json()["lab_orders"]
+    order = next(item for item in queued_orders if item["appointment_id"] == appointment["id"])
+    assert len(order["documents"]) == 3
+
+    # Keep an active visit so the treating doctor remains authorized for history and files.
+    active_visit = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Review completed report",
+            "extracted_keywords": ["review"],
+            "triage_summary": "Follow-up review.",
+        },
+    )
+    assert active_visit.status_code == 201
+
+    lab_files = [
+        ("files", ("lab-1.jpg", b"lab-one", "image/jpeg")),
+        ("files", ("lab-2.png", b"lab-two", "image/png")),
+        ("files", ("lab-report.pdf", b"%PDF-1.7 lab", "application/pdf")),
+    ]
+    lab_completion = client.post(
+        "/api/lab-orders/{}/complete".format(order["id"]),
+        headers=nurse_headers,
+        data={
+            "checked_tests": '["CBC"]',
+            "result_summary": "Within reference range.",
+            "result_details": '[{"test_name":"CBC","value":"13","unit":"g/dL","reference_range":"12-16","findings":"Normal"}]',
+        },
+        files=lab_files,
+    )
+    assert lab_completion.status_code == 200
+    assert len(lab_completion.json()["lab_order"]["documents"]) == 6
+    assert lab_completion.json()["memory_sync_status"] == "synced"
+    assert len(memory_writes) == 2
+    assert memory_writes[0][0] == memory_writes[1][0] == "user_rahul_das"
+
+    patient_reports = client.get("/api/lab-orders", headers=patient_headers).json()["lab_orders"]
+    report = next(item for item in patient_reports if item["id"] == order["id"])
+    assert len([item for item in report["documents"] if item["doc_type"] == "lab_report"]) == 3
+    pdf = next(item for item in report["documents"] if item["content_type"] == "application/pdf")
+    fetched = client.get("/api/documents/{}".format(pdf["id"]), headers=patient_headers)
+    assert fetched.status_code == 200
+    assert fetched.headers["content-type"] == "application/pdf"
+    assert fetched.headers["content-disposition"].startswith("inline; filename=")
+    assert fetched.content == b"%PDF-1.7 lab"
+    unauthorized = client.get(
+        "/api/documents/{}".format(pdf["id"]),
+        headers={"Authorization": "Bearer {}".format(_token("anita_roy"))},
+    )
+    assert unauthorized.status_code == 403
+    assert client.get(
+        "/api/documents/{}".format(pdf["id"]), headers=doctor_headers
+    ).status_code == 200
+    assert client.get(
+        "/api/documents/{}".format(pdf["id"]), headers=nurse_headers
+    ).status_code == 200
+
+    history = client.get(
+        "/api/patients/9000000001/history", headers=doctor_headers
+    )
+    assert history.status_code == 200
+    history_data = history.json()
+    latest = next(item for item in history_data["recent_visits"] if item["appointment_id"] == appointment["id"])
+    assert latest["doctor_notes"] == "Monitor symptoms."
+    assert latest["prescription_medicines"][0]["name"] == "Example medicine"
+    assert len(latest["documents"]) == 6
+    assert history_data["lab_reports"][0]["status"] == "completed"
+    assert len(history_data["lab_reports"][0]["documents"]) == 6
 
     patient_reports = client.get("/api/lab-orders", headers=patient_headers)
     completed_report = next(
         row for row in patient_reports.json()["lab_orders"] if row["id"] == order["id"]
     )
-    assert completed_report["result_summary"].startswith("Values within")
-    assert completed_report["result_details"]["checked_tests"] == ["CBC", "Blood Sugar"]
+    assert completed_report["result_summary"].startswith("Within reference")
+    assert completed_report["result_details"]["checked_tests"] == ["CBC"]
 
     next_visit = client.post(
         "/api/appointments",
@@ -354,7 +470,6 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
         "extract_prescription",
         lambda *args: {"medicines": [], "allergies": [], "tests": [], "notes": ""},
     )
-    monkeypatch.setattr(main, "remember", lambda *args: None)
     completion = client.post(
         "/api/appointments/{}/complete".format(appointment["id"]),
         headers=doctor_headers,
@@ -365,23 +480,33 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
             "tests_ordered": "true",
             "ordered_tests": '[{"name":"CBC","instructions":"Morning sample"}]',
         },
-        files={"file": ("visit-prescription.png", b"sample image", "image/png")},
+        files=[
+            ("files", ("visit-prescription.png", b"sample image", "image/png")),
+            ("files", ("visit-notes.pdf", b"%PDF visit notes", "application/pdf")),
+        ],
     )
     assert completion.status_code == 200
     prescription = completion.json()["appointment"]["documents"][0]
     assert prescription["doc_type"] == "prescription"
     assert "file_data" not in prescription
+    assert len(completion.json()["appointment"]["documents"]) == 2
 
     patient_bookings = client.get("/api/appointments", headers=patient_headers).json()["appointments"]
     stored_appointment = next(item for item in patient_bookings if item["id"] == appointment["id"])
-    assert stored_appointment["documents"][0]["filename"] == "visit-prescription.png"
+    assert {item["filename"] for item in stored_appointment["documents"]} == {
+        "visit-prescription.png",
+        "visit-notes.pdf",
+    }
 
     nurse_queue = client.get(
         "/api/lab-orders?hospital=Burdwan%20District%20Hospital&status=pending",
         headers=nurse_headers,
     ).json()["lab_orders"]
     order = next(item for item in nurse_queue if item["appointment_id"] == appointment["id"])
-    assert [item["doc_type"] for item in order["documents"]] == ["prescription"]
+    assert [item["doc_type"] for item in order["documents"]] == [
+        "prescription",
+        "prescription",
+    ]
     assert "file_data" not in order["documents"][0]
 
     lab_completion = client.post(
@@ -392,13 +517,21 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
             "result_summary": "CBC within expected limits.",
             "result_details": '[{"test_name":"CBC","value":"Normal","findings":"No abnormality noted"}]',
         },
-        files={"file": ("cbc-report.pdf", b"%PDF sample", "application/pdf")},
+        files=[
+            ("files", ("cbc-report.pdf", b"%PDF sample", "application/pdf")),
+            ("files", ("cbc-values.png", b"sample lab image", "image/png")),
+        ],
     )
     assert lab_completion.status_code == 200
     lab_document = next(
         item for item in lab_completion.json()["lab_order"]["documents"]
         if item["doc_type"] == "lab_report"
     )
+    lab_documents = [
+        item for item in lab_completion.json()["lab_order"]["documents"]
+        if item["doc_type"] == "lab_report"
+    ]
+    assert len(lab_documents) == 2
 
     follow_up = client.post(
         "/api/appointments",
@@ -443,7 +576,12 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
             headers=role_headers,
         )
         assert fetched.status_code == 200
-        assert fetched.content in (b"sample image", b"%PDF sample")
+        assert fetched.content in (
+            b"sample image",
+            b"%PDF sample",
+            b"%PDF visit notes",
+            b"sample lab image",
+        )
         assert fetched.headers["content-type"] == document["content_type"]
         assert "inline" in fetched.headers["content-disposition"]
 
@@ -476,12 +614,12 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
     assert {item["doc_type"] for item in payload["documents"]} == {"prescription", "lab_report"}
 
 
-def test_clinical_document_upload_rejects_unsafe_type_and_files_over_four_mb():
+def test_clinical_document_upload_rejects_unsafe_type_and_files_over_five_mb():
     patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
     doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
     for filename, body, content_type, expected_status in (
-        ("report.txt", b"not allowed", "text/plain", 415),
-        ("large.pdf", b"x" * (4 * 1024 * 1024 + 1), "application/pdf", 413),
+        ("report.txt", b"not allowed", "text/plain", 400),
+        ("large.pdf", b"x" * (5 * 1024 * 1024 + 1), "application/pdf", 400),
     ):
         appointment = client.post(
             "/api/appointments",
@@ -501,4 +639,26 @@ def test_clinical_document_upload_rejects_unsafe_type_and_files_over_four_mb():
             files={"file": (filename, body, content_type)},
         )
         assert response.status_code == expected_status
-        assert main.db.get_appointment(appointment["id"])["status"] == "booked"
+
+    appointment = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Check upload count",
+            "extracted_keywords": ["review"],
+            "triage_summary": "General medicine review.",
+        },
+    ).json()
+    too_many = client.post(
+        "/api/appointments/{}/complete".format(appointment["id"]),
+        headers=doctor_headers,
+        data={"consent": "true"},
+        files=[
+            ("files", ("report-{}.png".format(index), b"image", "image/png"))
+            for index in range(7)
+        ],
+    )
+    assert too_many.status_code == 400
+    assert main.db.get_appointment(appointment["id"])["status"] == "booked"

@@ -198,6 +198,13 @@ input:focus, select:focus, textarea:focus { border-color: #52aeb0; box-shadow: 0
 .complete-form .field input { height: 38px; padding: 0 10px; }
 .report-picker > span { width: fit-content; position: relative; overflow: hidden; cursor: pointer; }
 .report-picker input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.selected-files { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.selected-file { display: flex; min-width: 0; align-items: center; gap: 7px; padding: 7px 9px; color: #49606e; background: #f7fafb; border: 1px solid #e3eaed; border-radius: 7px; font-size: 10px; }
+.file-type-badge { flex: 0 0 auto; padding: 3px 5px; color: #176f70; background: #e6f4f2; border-radius: 4px; font-size: 8px; font-weight: 800; }
+.selected-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selected-file small { flex: 0 0 auto; margin-left: auto; color: #778a93; font-size: 9px; }
+.remove-file { display: grid; flex: 0 0 auto; width: 25px; height: 25px; place-items: center; color: #9c4950; background: white; border: 1px solid #eadcdd; border-radius: 5px; }
+.remove-file:hover { background: #fff3f3; }
 .complete-form .consent-box { margin: 1px 0; }
 .complete-form .button.primary { justify-self: start; }
 .empty-vault { min-height: 100px; }
@@ -301,6 +308,7 @@ input:focus, select:focus, textarea:focus { border-color: #52aeb0; box-shadow: 0
 }
 .document-links { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 5px; }
 .document-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 7px 9px; color: #176f70; background: #f0f8f7; border: 1px solid #d5ebe8; border-radius: 6px; font-size: 9px; font-weight: 700; }
+.document-link > span { flex: 0 0 auto; padding: 2px 4px; color: #537077; background: #e2eeed; border-radius: 3px; font-size: 7px; }
 .document-link small { max-width: 180px; overflow: hidden; color: #70848d; font-size: 8px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .clinical-highlights, .clinical-history { display: grid; gap: 12px; margin: 15px 0; }
 .clinical-highlights > h3, .history-heading h3 { margin: 0; color: #354e5c; font-size: 13px; }

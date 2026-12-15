@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, CheckCircle2, Clock3, Download, FileText,
+  Activity, AlertCircle, CheckCircle2, Clock3, Download, FileText, Image as ImageIcon,
   HeartPulse, Hospital, Languages, LoaderCircle, LockKeyhole, LogOut,
   RefreshCw, ShieldCheck, Stethoscope, Trash2, Upload, UserRound, X,
 } from "lucide-react";
@@ -62,9 +62,12 @@ const TEXT = {
     prescriptionCard: "Digital prescription & care card", testChecklist: "Patient test checklist",
     referralBanner: "Referral", bookReferred: "Book referred OPD",
     noPrescription: "No prescription details recorded.", noTests: "No tests ordered.",
-    report: "Prescription or lab report", completeVisit: "Save to Geniffy & complete visit",
+    report: "Prescription or lab report", completeVisit: "Save visit and queue memory sync",
     consent: "I confirm the patient agreed to save these visit facts to their Geniffy history.",
-    saved: "Visit saved to Geniffy and marked completed.", loading: "Loading…",
+    saved: "Visit saved and memory sync queued.", savedSynced: "Saved & synced to Geniffy",
+    savedQueued: "Saved to profile (syncing memory in background)",
+    submitTimedOut: "The request timed out. Check the visit status before retrying.",
+    loading: "Loading…",
     error: "Something went wrong.", emptyBrief: "No verified clinical history is available.",
     created: "Account created.", invalid: "Please complete the required fields.",
     status: "Status", symptomsCol: "Symptoms", keywordsEmpty: "No keywords",
@@ -79,7 +82,9 @@ const TEXT = {
     resultSummary: "Result summary", resultValue: "Result value", resultUnit: "Unit",
     referenceRange: "Reference range", findings: "Findings", labReportImage: "Optional lab report image",
     publishReport: "Publish report to patient profile & memory",
-    labPublished: "Pathlab report published to the patient profile and Geniffy memory.",
+    labPublished: "Pathlab report saved and memory sync queued.",
+    labSynced: "Report saved & synced to Geniffy",
+    labQueued: "Report saved to profile (syncing memory in background)",
     pendingAtLab: "Pending at Pathlab", reportReady: "Report ready",
     doctorLabReports: "Completed Pathlab reports", noDoctorLabReports: "No Pathlab reports for this patient.",
     selectAllTests: "Confirm every ordered test is completed before publishing.",
@@ -89,7 +94,10 @@ const TEXT = {
     recentVisit: "Most recent visit", doctorNotes: "Doctor notes",
     documents: "Uploaded documents", viewPrescription: "View prescription",
     viewLabReport: "View lab report", download: "Download", close: "Close",
-    chooseDocument: "Choose image or PDF", fileTooLarge: "Files must be 4 MB or smaller.",
+    chooseDocument: "Add images or PDFs",
+    fileTooLarge: "Choose up to 6 files, each 5 MB or smaller.",
+    imageBadge: "Image", pdfBadge: "PDF", removeFile: "Remove file",
+    openNewTab: "Open in new tab",
     noAllergies: "No allergy details recorded.", nurseName: "Pathlab staff",
     visitDate: "Date", visitDoctor: "Doctor", viewDocument: "View document",
   },
@@ -132,9 +140,13 @@ const TEXT = {
     testChecklist: "রোগীর পরীক্ষা তালিকা", referralBanner: "রেফারেল",
     bookReferred: "রেফার করা OPD বুক করুন", noPrescription: "প্রেসক্রিপশনের তথ্য নেই।",
     noTests: "কোনো পরীক্ষা দেওয়া হয়নি।",
-    report: "প্রেসক্রিপশন বা ল্যাব রিপোর্ট", completeVisit: "Geniffy-তে সংরক্ষণ ও ভিজিট সম্পন্ন",
+    report: "প্রেসক্রিপশন বা ল্যাব রিপোর্ট", completeVisit: "ভিজিট সংরক্ষণ ও মেমরি সিঙ্ক কিউ করুন",
     consent: "রোগী এই তথ্য Geniffy-তে সংরক্ষণে সম্মতি দিয়েছেন বলে নিশ্চিত করছি।",
-    saved: "ভিজিট Geniffy-তে সংরক্ষিত এবং সম্পন্ন হয়েছে।", loading: "লোড হচ্ছে…",
+    saved: "ভিজিট সংরক্ষিত এবং মেমরি সিঙ্ক কিউ হয়েছে।",
+    savedSynced: "সংরক্ষিত এবং Geniffy-তে সিঙ্ক হয়েছে",
+    savedQueued: "প্রোফাইলে সংরক্ষিত (মেমরি ব্যাকগ্রাউন্ডে সিঙ্ক হচ্ছে)",
+    submitTimedOut: "সময় শেষ হয়েছে। আবার পাঠানোর আগে ভিজিটের অবস্থা দেখুন।",
+    loading: "লোড হচ্ছে…",
     error: "সমস্যা হয়েছে।", emptyBrief: "যাচাইকৃত চিকিৎসার ইতিহাস নেই।",
     created: "অ্যাকাউন্ট তৈরি হয়েছে।", invalid: "প্রয়োজনীয় তথ্য পূরণ করুন।",
     status: "অবস্থা", symptomsCol: "উপসর্গ", keywordsEmpty: "কোনো শব্দ নেই",
@@ -149,7 +161,9 @@ const TEXT = {
     resultSummary: "ফলাফলের সারাংশ", resultValue: "ফল", resultUnit: "একক",
     referenceRange: "স্বাভাবিক সীমা", findings: "পর্যবেক্ষণ", labReportImage: "ঐচ্ছিক ল্যাব রিপোর্ট ছবি",
     publishReport: "রোগীর প্রোফাইল ও মেমরিতে রিপোর্ট প্রকাশ করুন",
-    labPublished: "প্যাথল্যাব রিপোর্ট রোগীর প্রোফাইল ও Geniffy মেমরিতে প্রকাশিত হয়েছে।",
+    labPublished: "প্যাথল্যাব রিপোর্ট সংরক্ষিত এবং মেমরি সিঙ্ক কিউ হয়েছে।",
+    labSynced: "রিপোর্ট সংরক্ষিত এবং Geniffy-তে সিঙ্ক হয়েছে",
+    labQueued: "প্রোফাইলে রিপোর্ট সংরক্ষিত (মেমরি ব্যাকগ্রাউন্ডে সিঙ্ক হচ্ছে)",
     pendingAtLab: "প্যাথল্যাবে অপেক্ষমাণ", reportReady: "রিপোর্ট প্রস্তুত",
     doctorLabReports: "সম্পন্ন প্যাথল্যাব রিপোর্ট", noDoctorLabReports: "এই রোগীর কোনো প্যাথল্যাব রিপোর্ট নেই।",
     selectAllTests: "প্রকাশের আগে প্রতিটি অনুরোধ করা পরীক্ষা সম্পন্ন হয়েছে নিশ্চিত করুন।",
@@ -160,8 +174,10 @@ const TEXT = {
     recentVisit: "সর্বশেষ ভিজিট", doctorNotes: "চিকিৎসকের নোট",
     documents: "আপলোড করা নথি", viewPrescription: "প্রেসক্রিপশন দেখুন",
     viewLabReport: "ল্যাব রিপোর্ট দেখুন", download: "ডাউনলোড", close: "বন্ধ করুন",
-    chooseDocument: "ছবি বা PDF বাছুন",
-    fileTooLarge: "ফাইল ৪ MB বা তার কম হতে হবে।",
+    chooseDocument: "ছবি বা PDF যোগ করুন",
+    fileTooLarge: "সর্বোচ্চ ৬টি ফাইল বাছুন, প্রতিটি ৫ MB বা কম।",
+    imageBadge: "ছবি", pdfBadge: "PDF", removeFile: "ফাইল সরান",
+    openNewTab: "নতুন ট্যাবে খুলুন",
     noAllergies: "অ্যালার্জির তথ্য নথিভুক্ত নেই।",
     nurseName: "প্যাথল্যাব কর্মী", visitDate: "তারিখ", visitDoctor: "চিকিৎসক",
     viewDocument: "নথি দেখুন",
@@ -170,6 +186,40 @@ const TEXT = {
 
 function splitList(value) {
   return value.split(/\r?\n|,/).map((part) => part.trim()).filter(Boolean);
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function compressClinicalFile(file) {
+  if (file.type === "application/pdf") return file;
+  const image = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 1400 / image.width);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Image compression is not supported in this browser.");
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const compressed = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error("Could not compress the selected image."))),
+        "image/jpeg",
+        0.78,
+      );
+    });
+    const filename = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([compressed], filename, { type: "image/jpeg", lastModified: file.lastModified });
+  } finally {
+    image.close();
+  }
+}
+
+async function compressClinicalFiles(files) {
+  return Promise.all(files.map(compressClinicalFile));
 }
 
 export default function App() {
@@ -201,7 +251,7 @@ export default function App() {
   const [checkedLabTests, setCheckedLabTests] = useState([]);
   const [labResultDetails, setLabResultDetails] = useState([]);
   const [labSummary, setLabSummary] = useState("");
-  const [labReport, setLabReport] = useState(null);
+  const [labReport, setLabReport] = useState([]);
   const [queueFilter, setQueueFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [brief, setBrief] = useState(null);
@@ -218,7 +268,7 @@ export default function App() {
   const [pendingSafetyAdd, setPendingSafetyAdd] = useState(null);
   const [safetyReview, setSafetyReview] = useState(null);
   const [allergies, setAllergies] = useState("");
-  const [report, setReport] = useState(null);
+  const [report, setReport] = useState([]);
   const [consent, setConsent] = useState(false);
   const t = TEXT[language];
 
@@ -236,6 +286,19 @@ export default function App() {
     if (!response.ok) throw new Error(apiError(data));
     return data;
   }, [token]);
+
+  async function requestWithSubmitTimeout(path, options) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    try {
+      return await request(path, { ...options, signal: controller.signal });
+    } catch (error) {
+      if (error.name === "AbortError") throw new Error(t.submitTimedOut);
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
   const loadAppointments = useCallback(async () => {
     if (!profile || !["patient", "doctor"].includes(profile.role)) return;
@@ -457,14 +520,23 @@ export default function App() {
     }
   }
 
-  function chooseUpload(event, setFile) {
-    const file = event.target.files?.[0] || null;
-    if (file && file.size > 4 * 1024 * 1024) {
+  function chooseUploads(event, currentFiles, setFiles) {
+    const selectedFiles = Array.from(event.target.files || []);
+    const files = [
+      ...currentFiles,
+      ...selectedFiles.filter((file) => !currentFiles.some((existing) => (
+        existing.name === file.name
+        && existing.size === file.size
+        && existing.lastModified === file.lastModified
+      ))),
+    ];
+    if (files.length > 6 || files.some((file) => file.size > 5 * 1024 * 1024)) {
       event.target.value = "";
       setToast(t.fileTooLarge);
       return;
     }
-    setFile(file);
+    setFiles(files);
+    event.target.value = "";
   }
 
   async function checkAndAdd(kind, value) {
@@ -536,22 +608,30 @@ export default function App() {
   async function completeVisit(event) {
     event.preventDefault();
     if (!selected || !consent) return setToast(t.invalid);
-    const body = new FormData();
-    body.append("consent", "true");
-    body.append("doctor_notes", visitNotes);
-    body.append("medicines", JSON.stringify(medicines));
-    body.append("tests_ordered", String(testsOrdered));
-    body.append("ordered_tests", JSON.stringify(orderedTests));
-    body.append("referred", String(referred));
-    body.append("referral_hospital", referred ? referralHospital : "");
-    body.append("referral_department", referred ? referralDepartment : "");
-    body.append("referral_reason", referred ? referralReason : "");
-    body.append("allergies", JSON.stringify(splitList(allergies)));
-    if (report) body.append("file", report);
     setBusy("complete");
     try {
-      await request(`/api/appointments/${selected.id}/complete`, { method: "POST", body });
-      setToast(t.saved);
+      const compressedFiles = await compressClinicalFiles(report);
+      if (compressedFiles.some((file) => file.size > 5 * 1024 * 1024)) {
+        setToast(t.fileTooLarge);
+        return;
+      }
+      const body = new FormData();
+      body.append("consent", "true");
+      body.append("doctor_notes", visitNotes);
+      body.append("medicines", JSON.stringify(medicines));
+      body.append("tests_ordered", String(testsOrdered));
+      body.append("ordered_tests", JSON.stringify(orderedTests));
+      body.append("referred", String(referred));
+      body.append("referral_hospital", referred ? referralHospital : "");
+      body.append("referral_department", referred ? referralDepartment : "");
+      body.append("referral_reason", referred ? referralReason : "");
+      body.append("allergies", JSON.stringify(splitList(allergies)));
+      compressedFiles.forEach((file) => body.append("files", file));
+      const result = await requestWithSubmitTimeout(
+        `/api/appointments/${selected.id}/complete`,
+        { method: "POST", body },
+      );
+      setToast(result.memory_sync_status === "synced" ? t.savedSynced : t.savedQueued);
       setSelected(null);
       setBrief(null);
       setVisitNotes("");
@@ -562,7 +642,7 @@ export default function App() {
       setPendingSafetyAdd(null);
       setSafetyReview(null);
       setAllergies("");
-      setReport(null);
+      setReport([]);
       setConsent(false);
       await loadAppointments();
     } catch (error) {
@@ -593,7 +673,7 @@ export default function App() {
     setCheckedLabTests([]);
     setLabResultDetails([]);
     setLabSummary("");
-    setLabReport(null);
+    setLabReport([]);
   }
 
   function toggleLabTest(name, checked) {
@@ -623,18 +703,26 @@ export default function App() {
     const hasDetails = labResultDetails.some((item) => (
       item.value.trim() || item.findings.trim()
     ));
-    if (!labSummary.trim() && !hasDetails && !labReport) {
+    if (!labSummary.trim() && !hasDetails && !labReport.length) {
       return setToast(t.invalid);
     }
-    const body = new FormData();
-    body.append("checked_tests", JSON.stringify(checkedLabTests));
-    body.append("result_summary", labSummary);
-    body.append("result_details", JSON.stringify(labResultDetails));
-    if (labReport) body.append("file", labReport);
     setBusy("publish-lab");
     try {
-      await request(`/api/lab-orders/${selectedLabOrder.id}/complete`, { method: "POST", body });
-      setToast(t.labPublished);
+      const compressedFiles = await compressClinicalFiles(labReport);
+      if (compressedFiles.some((file) => file.size > 5 * 1024 * 1024)) {
+        setToast(t.fileTooLarge);
+        return;
+      }
+      const body = new FormData();
+      body.append("checked_tests", JSON.stringify(checkedLabTests));
+      body.append("result_summary", labSummary);
+      body.append("result_details", JSON.stringify(labResultDetails));
+      compressedFiles.forEach((file) => body.append("files", file));
+      const result = await requestWithSubmitTimeout(
+        `/api/lab-orders/${selectedLabOrder.id}/complete`,
+        { method: "POST", body },
+      );
+      setToast(result.memory_sync_status === "synced" ? t.labSynced : t.labQueued);
       setSelectedLabOrder(null);
       await loadNurseLabOrders();
     } catch (error) {
@@ -781,8 +869,9 @@ export default function App() {
                     </div>;
                   })}
                   <label className="field">{t.resultSummary}<textarea rows="3" value={labSummary} onChange={(event) => setLabSummary(event.target.value)} /></label>
-                  <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{labReport?.name || t.chooseDocument}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUpload(event, setLabReport)} /></span></label>
-                  <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length || (!labSummary.trim() && !labResultDetails.some((item) => item.value.trim() || item.findings.trim()) && !labReport)}>
+                  <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{t.chooseDocument}<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUploads(event, labReport, setLabReport)} /></span></label>
+                  <SelectedFiles files={labReport} t={t} onRemove={(index) => setLabReport(labReport.filter((_, itemIndex) => itemIndex !== index))} />
+                  <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length || (!labSummary.trim() && !labResultDetails.some((item) => item.value.trim() || item.findings.trim()) && !labReport.length)}>
                     {busy === "publish-lab" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.publishReport}
                   </button>
                 </form>
@@ -864,7 +953,8 @@ export default function App() {
                       </div>}
                     </section>
                     <label className="field">{t.allergies}<input value={allergies} onChange={(event) => setAllergies(event.target.value)} placeholder="Separate with commas" /></label>
-                    <label className="field report-picker">{t.report}<span className="button secondary"><Upload size={15} />{report?.name || t.chooseDocument}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUpload(event, setReport)} /></span></label>
+                    <label className="field report-picker">{t.report}<span className="button secondary"><Upload size={15} />{t.chooseDocument}<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUploads(event, report, setReport)} /></span></label>
+                    <SelectedFiles files={report} t={t} onRemove={(index) => setReport(report.filter((_, itemIndex) => itemIndex !== index))} />
                     <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="checkmark">✓</span><span>{t.consent}</span></label>
                     <button className="button primary" disabled={busy === "complete" || !consent || (testsOrdered && !orderedTests.length) || (referred && !referralReason.trim())}>{busy === "complete" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.completeVisit}</button>
                   </form>
@@ -967,11 +1057,36 @@ export function DocumentLinks({ documents = [], t, onOpenDocument }) {
       key={document.id}
       onClick={() => onOpenDocument(document)}
     >
-      <FileText size={14} />
-      {document.doc_type === "prescription" ? t.viewPrescription : t.viewLabReport}
+      {document.content_type === "application/pdf"
+        ? <FileText size={14} />
+        : <ImageIcon size={14} />}
+      <span>{document.content_type === "application/pdf" ? t.pdfBadge : t.imageBadge}</span>
       <small>{document.filename}</small>
     </button>)}
   </div>;
+}
+
+function SelectedFiles({ files, t, onRemove }) {
+  if (!files.length) return null;
+  return <ul className="selected-files" aria-label={t.documents}>
+    {files.map((file, index) => {
+      const isPdf = file.type === "application/pdf";
+      return <li className="selected-file" key={`${file.name}-${file.lastModified}-${index}`}>
+        {isPdf ? <FileText size={15} /> : <ImageIcon size={15} />}
+        <span className="file-type-badge">{isPdf ? t.pdfBadge : t.imageBadge}</span>
+        <span className="selected-file-name" title={file.name}>{file.name}</span>
+        <small>{formatFileSize(file.size)}</small>
+        <button
+          type="button"
+          className="remove-file"
+          aria-label={`${t.removeFile}: ${file.name}`}
+          onClick={() => onRemove(index)}
+        >
+          <X size={14} />
+        </button>
+      </li>;
+    })}
+  </ul>;
 }
 
 function ClinicalHighlights({ highlights, t }) {
@@ -1088,6 +1203,9 @@ function DocumentPreviewModal({ document, t, onClose }) {
           : <img src={document.url} alt={document.filename} />}
       </div>
       <footer className="document-modal-actions">
+        <a className="button secondary" href={document.url} target="_blank" rel="noopener noreferrer">
+          {t.openNewTab}
+        </a>
         <a className="button primary" href={document.url} download={document.filename}><Download size={15} />{t.download}</a>
         <button type="button" className="button secondary" onClick={onClose}>{t.close}</button>
       </footer>

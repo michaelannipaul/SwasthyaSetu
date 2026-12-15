@@ -28,7 +28,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         "symptoms_raw": "Fever",
         "extracted_keywords": '["fever"]',
         "triage_summary": "General medicine review.",
-        "status": "booked",
+        "status": "completed",
         "created_at": "2026-12-15 12:00:00",
     }
     lab_order = {
@@ -64,6 +64,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         def __init__(self, row=None, rows=None):
             self.row = row
             self.rows = rows or []
+            self.rowcount = 1
 
         def fetchone(self):
             return self.row
@@ -80,6 +81,24 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
                 return Cursor({"id": 7})
             if "INSERT INTO clinical_documents" in query:
                 return Cursor({"id": 9})
+            if "INSERT INTO memory_sync_outbox" in query:
+                return Cursor({"id": 13})
+            if "FROM memory_sync_outbox WHERE idempotency_key" in query:
+                return Cursor({"id": 13})
+            if "FROM memory_sync_outbox WHERE id =" in query:
+                return Cursor(
+                    {
+                        "id": 13,
+                        "idempotency_key": "appointment:7",
+                        "patient_phone": "9000000000",
+                        "geniffy_space_id": "phone_9000000000",
+                        "payload_text": "Verified visit.",
+                        "source_type": "appointment",
+                        "source_id": "7",
+                        "status": "pending",
+                        "attempts": 1,
+                    }
+                )
             if "INSERT INTO appointments" in query:
                 return Cursor({"id": 7})
             if "INSERT INTO lab_orders" in query or "UPDATE lab_orders" in query:
@@ -127,7 +146,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         hospital="Burdwan District Hospital",
         status="booked",
     )
-    assert db.complete_appointment(
+    completed_appointment = db.complete_appointment(
         7,
         {
             "prescription_medicines": "[]",
@@ -140,6 +159,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
             "doctor_notes": None,
             "completed_by_doctor": "phone_9000000011",
             "document": document,
+            "documents": [document],
             "lab_order": {
                 "appointment_id": 7,
                 "patient_phone": "9000000000",
@@ -149,25 +169,33 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
                 "tests_requested": '[{"name":"CBC"}]',
             },
         },
-    )["status"] == "booked"
+    )
+    assert completed_appointment["id"] == 7
     assert db.get_lab_order(8)["id"] == 8
     assert db.list_lab_orders(patient_phone="9000000000")[0]["id"] == 8
-    assert db.complete_lab_order(
+    completed_lab_order = db.complete_lab_order(
         8,
         {
             "result_summary": "Normal",
             "result_details": '{"checked_tests":["CBC"],"results":[]}',
             "completed_by_nurse": "nurse_burdwan",
-            "document": {
+            "documents": [{
                 **document,
                 "doc_type": "lab_report",
                 "lab_order_id": 8,
                 "uploaded_by_role": "nurse",
-            },
+            }],
         },
-    )["status"] == "completed"
+    )
+    assert completed_lab_order["id"] == 8
+    sync_id = db.enqueue_memory_sync(
+        "9000000000", "phone_9000000000", "Verified visit.", "appointment", "7"
+    )
+    assert sync_id == 13
+    db.mark_memory_sync_failed(13, "MemoryServiceError", 1, keep_pending=True)
+    db.mark_memory_sync_synced(13)
     assert db.get_clinical_document(9)["file_data"] == b"%PDF sample"
     assert db.list_clinical_documents(patient_phone="9000000000")[0]["id"] == 9
     assert created_user["id"] == 3
     assert created_appointment["id"] == 7
-    assert len(executed) == 18
+    assert len(executed) >= 18

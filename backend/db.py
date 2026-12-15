@@ -89,6 +89,105 @@ def initialize_database() -> None:
         _initialize_database()
 
 
+def _migrate_sqlite_memory_outbox(connection: Any) -> None:
+    schema_row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memory_sync_outbox'"
+    ).fetchone()
+    schema = schema_row["sql"] if schema_row else ""
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(memory_sync_outbox)").fetchall()
+    }
+    required = {
+        "idempotency_key",
+        "patient_phone",
+        "geniffy_space_id",
+        "payload_text",
+        "source_type",
+        "source_id",
+        "status",
+        "attempts",
+        "last_error",
+        "created_at",
+        "synced_at",
+    }
+    if required <= columns and "'failed'" in schema:
+        return
+
+    old_rows = [
+        dict(row)
+        for row in connection.execute("SELECT * FROM memory_sync_outbox").fetchall()
+    ]
+    connection.execute("DROP TABLE IF EXISTS memory_sync_outbox_new")
+    connection.execute(
+        """CREATE TABLE memory_sync_outbox_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idempotency_key TEXT NOT NULL,
+            patient_phone TEXT,
+            geniffy_space_id TEXT NOT NULL,
+            payload_text TEXT NOT NULL,
+            source_type TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'synced', 'failed')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            synced_at TEXT
+        )"""
+    )
+    used_keys = set()
+    for row in old_rows:
+        item_id = row["id"]
+        idempotency_key = row.get("idempotency_key") or "legacy:{}".format(item_id)
+        if idempotency_key in used_keys:
+            idempotency_key = "legacy:{}".format(item_id)
+        used_keys.add(idempotency_key)
+        patient_phone = row.get("patient_phone")
+        if not patient_phone:
+            account = connection.execute(
+                "SELECT phone FROM users WHERE geniffy_space_id = ?",
+                (row.get("geniffy_space_id"),),
+            ).fetchone()
+            patient_phone = account["phone"] if account else None
+        source_id = row.get("source_id") or "legacy:{}".format(item_id)
+        old_status = row.get("status")
+        status_value = (
+            "synced"
+            if old_status == "synced"
+            else "failed"
+            if old_status in ("failed", "cancelled")
+            else "pending"
+        )
+        payload = row.get("payload_text") or row.get("record_text") or ""
+        if status_value == "synced":
+            payload = ""
+        connection.execute(
+            """INSERT INTO memory_sync_outbox_new
+               (id, idempotency_key, patient_phone, geniffy_space_id, payload_text,
+                source_type, source_id, status, attempts, last_error, created_at, synced_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)""",
+            (
+                item_id,
+                idempotency_key,
+                patient_phone,
+                row["geniffy_space_id"],
+                payload,
+                row.get("source_type") or "appointment",
+                source_id,
+                status_value,
+                row.get("attempts") or 0,
+                row.get("last_error"),
+                row.get("created_at"),
+                row.get("synced_at"),
+            ),
+        )
+    connection.execute("DROP TABLE memory_sync_outbox")
+    connection.execute(
+        "ALTER TABLE memory_sync_outbox_new RENAME TO memory_sync_outbox"
+    )
+
+
 def _initialize_database() -> None:
     global _initialized
     if DATABASE_URL:
@@ -161,6 +260,21 @@ def _initialize_database() -> None:
                 file_data BYTEA NOT NULL,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
+            """CREATE TABLE IF NOT EXISTS memory_sync_outbox (
+                id SERIAL PRIMARY KEY,
+                idempotency_key TEXT NOT NULL,
+                patient_phone TEXT,
+                geniffy_space_id TEXT NOT NULL,
+                payload_text TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'synced', 'failed')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                synced_at TIMESTAMPTZ
+            )""",
         ]
     else:
         statements = [
@@ -232,6 +346,21 @@ def _initialize_database() -> None:
                 file_data BLOB NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
+            """CREATE TABLE IF NOT EXISTS memory_sync_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idempotency_key TEXT NOT NULL,
+                patient_phone TEXT,
+                geniffy_space_id TEXT NOT NULL,
+                payload_text TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                source_id TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'synced', 'failed')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                synced_at TEXT
+            )""",
         ]
     with _connection() as connection:
         for statement in statements:
@@ -252,6 +381,20 @@ def _initialize_database() -> None:
                 ("appointments", "doctor_notes", "TEXT"),
                 ("appointments", "completed_by_doctor", "TEXT"),
                 ("appointments", "completed_at", "TIMESTAMPTZ"),
+                ("memory_sync_outbox", "idempotency_key", "TEXT"),
+                ("memory_sync_outbox", "patient_phone", "TEXT"),
+                ("memory_sync_outbox", "geniffy_space_id", "TEXT"),
+                ("memory_sync_outbox", "payload_text", "TEXT"),
+                ("memory_sync_outbox", "record_text", "TEXT"),
+                ("memory_sync_outbox", "source_type", "TEXT"),
+                ("memory_sync_outbox", "source_id", "TEXT"),
+                ("memory_sync_outbox", "status", "TEXT NOT NULL DEFAULT 'pending'"),
+                ("memory_sync_outbox", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+                ("memory_sync_outbox", "last_error", "TEXT"),
+                ("memory_sync_outbox", "created_at", "TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP"),
+                ("memory_sync_outbox", "synced_at", "TIMESTAMPTZ"),
+                ("memory_sync_outbox", "next_attempt_at", "TIMESTAMPTZ"),
+                ("memory_sync_outbox", "updated_at", "TIMESTAMPTZ"),
             ]
             for table, column, declaration in migrations:
                 connection.execute(
@@ -264,11 +407,70 @@ def _initialize_database() -> None:
                 "WHERE reg_no IS NULL AND doctor_reg_no IS NOT NULL"
             )
             connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET idempotency_key = 'legacy:' || id::text
+                   WHERE idempotency_key IS NULL"""
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET payload_text = record_text
+                   WHERE payload_text IS NULL AND record_text IS NOT NULL"""
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET payload_text = ''
+                   WHERE payload_text IS NULL"""
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET source_type = 'appointment'
+                   WHERE source_type IS NULL OR source_type = ''"""
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET source_id = 'legacy:' || id::text
+                   WHERE source_id IS NULL OR source_id = ''"""
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox AS item
+                   SET patient_phone = account.phone
+                   FROM users AS account
+                   WHERE item.patient_phone IS NULL
+                     AND item.geniffy_space_id = account.geniffy_space_id"""
+            )
+            connection.execute(
+                "ALTER TABLE memory_sync_outbox "
+                "DROP CONSTRAINT IF EXISTS memory_sync_outbox_status_check"
+            )
+            connection.execute(
+                """UPDATE memory_sync_outbox
+                   SET status = CASE
+                       WHEN status = 'synced' THEN 'synced'
+                       WHEN status IN ('failed', 'cancelled') THEN 'failed'
+                       ELSE 'pending'
+                   END"""
+            )
+            connection.execute(
+                "ALTER TABLE memory_sync_outbox "
+                "ALTER COLUMN idempotency_key SET NOT NULL"
+            )
+            connection.execute(
+                "ALTER TABLE memory_sync_outbox ALTER COLUMN payload_text SET NOT NULL"
+            )
+            connection.execute(
+                "UPDATE memory_sync_outbox SET payload_text = '' WHERE status = 'synced'"
+            )
+            connection.execute(
                 "ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check"
             )
             connection.execute(
                 """ALTER TABLE users ADD CONSTRAINT users_role_check
                    CHECK (role IN ('patient', 'doctor', 'nurse'))"""
+            )
+            connection.execute(
+                """ALTER TABLE memory_sync_outbox
+                   ADD CONSTRAINT memory_sync_outbox_status_check
+                   CHECK (status IN ('pending', 'synced', 'failed'))"""
             )
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
@@ -282,6 +484,18 @@ def _initialize_database() -> None:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS clinical_documents_patient_phone_idx "
                 "ON clinical_documents(patient_phone)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS memory_sync_outbox_idempotency_idx "
+                "ON memory_sync_outbox(idempotency_key)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS memory_sync_outbox_patient_status_idx "
+                "ON memory_sync_outbox(patient_phone, status, created_at)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS memory_sync_outbox_ready_idx "
+                "ON memory_sync_outbox(status, created_at)"
             )
         else:
             migrations = {
@@ -350,6 +564,7 @@ def _initialize_database() -> None:
                 )
                 connection.execute("DROP TABLE users")
                 connection.execute("ALTER TABLE users_three_roles RENAME TO users")
+            _migrate_sqlite_memory_outbox(connection)
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
             )
@@ -362,6 +577,18 @@ def _initialize_database() -> None:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS clinical_documents_patient_phone_idx "
                 "ON clinical_documents(patient_phone)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS memory_sync_outbox_idempotency_idx "
+                "ON memory_sync_outbox(idempotency_key)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS memory_sync_outbox_patient_status_idx "
+                "ON memory_sync_outbox(patient_phone, status, created_at)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS memory_sync_outbox_ready_idx "
+                "ON memory_sync_outbox(status, created_at)"
             )
 
     _initialized = True
@@ -664,8 +891,11 @@ def complete_appointment(
                 return None
             if completion.get("lab_order"):
                 _insert_lab_order(connection, completion["lab_order"])
-            if completion.get("document"):
-                _insert_clinical_document(connection, completion["document"])
+            documents = completion.get("documents")
+            if documents is None and completion.get("document"):
+                documents = [completion["document"]]
+            for document in documents or []:
+                _insert_clinical_document(connection, document)
             return _row_dict(
                 connection.execute(
                     "SELECT * FROM appointments WHERE id = %s", (row["id"],)
@@ -682,8 +912,12 @@ def complete_appointment(
         )
         if cursor.rowcount and completion.get("lab_order"):
             _insert_lab_order(connection, completion["lab_order"])
-        if cursor.rowcount and completion.get("document"):
-            _insert_clinical_document(connection, completion["document"])
+        if cursor.rowcount:
+            documents = completion.get("documents")
+            if documents is None and completion.get("document"):
+                documents = [completion["document"]]
+            for document in documents or []:
+                _insert_clinical_document(connection, document)
         return _row_dict(
             connection.execute(
                 "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
@@ -760,6 +994,48 @@ def _insert_clinical_document(connection: Any, values: Dict[str, Any]) -> int:
     return cursor.lastrowid
 
 
+def _insert_memory_sync(connection: Any, values: Dict[str, Any]) -> int:
+    params = (
+        values["idempotency_key"],
+        values["patient_phone"],
+        values["geniffy_space_id"],
+        values["payload_text"],
+        values["source_type"],
+        str(values["source_id"]),
+        values.get("attempts", 0),
+    )
+    if DATABASE_URL:
+        cursor = connection.execute(
+            """INSERT INTO memory_sync_outbox
+               (idempotency_key, patient_phone, geniffy_space_id, payload_text,
+                source_type, source_id, attempts)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (idempotency_key) DO NOTHING RETURNING id""",
+            params,
+        )
+        row = cursor.fetchone()
+        if row:
+            return row["id"]
+        row = connection.execute(
+            "SELECT id FROM memory_sync_outbox WHERE idempotency_key = %s",
+            (values["idempotency_key"],),
+        ).fetchone()
+        return row["id"]
+    cursor = connection.execute(
+        """INSERT INTO memory_sync_outbox
+           (idempotency_key, patient_phone, geniffy_space_id, payload_text,
+            source_type, source_id, attempts)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(idempotency_key) DO NOTHING""",
+        params,
+    )
+    row = connection.execute(
+        "SELECT id FROM memory_sync_outbox WHERE idempotency_key = ?",
+        (values["idempotency_key"],),
+    ).fetchone()
+    return row["id"]
+
+
 def get_lab_order(order_id: int) -> Optional[Dict[str, Any]]:
     return fetch_one("SELECT * FROM lab_orders WHERE id = ?", (order_id,))
 
@@ -811,8 +1087,11 @@ def complete_lab_order(
             row = cursor.fetchone()
             if row is None:
                 return None
-            if completion.get("document"):
-                _insert_clinical_document(connection, completion["document"])
+            documents = completion.get("documents")
+            if documents is None and completion.get("document"):
+                documents = [completion["document"]]
+            for document in documents or []:
+                _insert_clinical_document(connection, document)
             return _row_dict(
                 connection.execute(
                     "SELECT * FROM lab_orders WHERE id = %s", (row["id"],)
@@ -827,8 +1106,11 @@ def complete_lab_order(
         )
         if not cursor.rowcount:
             return None
-        if completion.get("document"):
-            _insert_clinical_document(connection, completion["document"])
+        documents = completion.get("documents")
+        if documents is None and completion.get("document"):
+            documents = [completion["document"]]
+        for document in documents or []:
+            _insert_clinical_document(connection, document)
         return _row_dict(
             connection.execute(
                 "SELECT * FROM lab_orders WHERE id = ?", (order_id,)
@@ -865,4 +1147,105 @@ def list_clinical_documents(
                   content_type, created_at
            FROM clinical_documents{} ORDER BY created_at DESC, id DESC""".format(where),
         tuple(params),
+    )
+
+
+def enqueue_memory_sync(
+    patient_phone: str,
+    geniffy_space_id: str,
+    payload_text: str,
+    source_type: str,
+    source_id: str,
+    attempts: int = 0,
+) -> int:
+    if not payload_text.strip():
+        raise ValueError("A clinical memory record is required.")
+    if not _initialized:
+        initialize_database()
+    idempotency_key = "{}:{}".format(source_type, source_id)
+    with _connection() as connection:
+        return _insert_memory_sync(
+            connection,
+            {
+                "idempotency_key": idempotency_key,
+                "patient_phone": patient_phone,
+                "geniffy_space_id": geniffy_space_id,
+                "payload_text": payload_text,
+                "source_type": source_type,
+                "source_id": source_id,
+                "attempts": attempts,
+            },
+        )
+
+
+def list_memory_sync_items(
+    patient_phone: str, status: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    conditions = ["patient_phone = ?"]
+    params: List[Any] = [patient_phone]
+    if status:
+        conditions.append("status = ?")
+        params.append(status)
+    return fetch_all(
+        "SELECT * FROM memory_sync_outbox WHERE {} ORDER BY created_at, id".format(
+            " AND ".join(conditions)
+        ),
+        tuple(params),
+    )
+
+
+def mark_memory_sync_synced(item_id: int, attempts: int = 0) -> None:
+    execute(
+        """UPDATE memory_sync_outbox
+           SET status = 'synced', payload_text = '', last_error = NULL,
+               attempts = attempts + ?, synced_at = CURRENT_TIMESTAMP
+           WHERE id = ? AND status != 'synced'""",
+        (attempts, item_id),
+    )
+
+
+def cancel_memory_sync_for_space(geniffy_space_id: str) -> None:
+    execute(
+        """UPDATE memory_sync_outbox
+           SET status = 'failed', payload_text = '', last_error = 'cancelled'
+           WHERE geniffy_space_id = ?
+             AND status = 'pending'""",
+        (geniffy_space_id,),
+    )
+
+
+def mark_memory_sync_failed(
+    item_id: int, error_code: str, attempts: int = 0, keep_pending: bool = False
+) -> None:
+    new_status = "pending" if keep_pending else "failed"
+    execute(
+        """UPDATE memory_sync_outbox
+           SET status = ?, last_error = ?, attempts = attempts + ?
+           WHERE id = ? AND status != 'synced'""",
+        (new_status, error_code[:80], attempts, item_id),
+    )
+
+
+def retry_failed_memory_sync(patient_phone: str) -> int:
+    return execute(
+        """UPDATE memory_sync_outbox
+           SET status = 'pending', last_error = NULL
+           WHERE patient_phone = ? AND status = 'failed'
+             AND last_error != 'cancelled'""",
+        (patient_phone,),
+    )
+
+
+def get_memory_sync_item(item_id: int) -> Optional[Dict[str, Any]]:
+    return fetch_one(
+        "SELECT * FROM memory_sync_outbox WHERE id = ?", (item_id,)
+    )
+
+
+def get_memory_sync_item_by_key(
+    idempotency_key: str,
+) -> Optional[Dict[str, Any]]:
+    return fetch_one(
+        "SELECT * FROM memory_sync_outbox WHERE idempotency_key = ?",
+        (idempotency_key,),
     )

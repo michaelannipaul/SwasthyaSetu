@@ -1,9 +1,13 @@
 """FastAPI application for the SwasthyaSetu clinical continuity MVP."""
 
+import asyncio
 import logging
 import json
 import os
 import re
+import threading
+import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date as Date
 from pathlib import Path
@@ -11,7 +15,16 @@ from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -33,11 +46,226 @@ from memory import (  # noqa: E402
     correct_memory,
     forget,
     get_context,
+    operation_lock as memory_operation_lock,
     remember,
 )
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("swasthyasetu.api")
+_memory_sync_executor = ThreadPoolExecutor(max_workers=8)
+_memory_sync_futures: Dict[str, Future] = {}
+_synced_memory_sync_keys = set()
+_memory_sync_futures_lock = threading.Lock()
+_MEMORY_SYNC_TIMEOUT_SECONDS = 4.0
+_MEMORY_SYNC_RETRY_PAUSE_SECONDS = 0.5
+
+
+def _memory_sync_future(
+    idempotency_key: str, geniffy_space_id: str, payload_text: str
+) -> tuple[Future, bool]:
+    with _memory_sync_futures_lock:
+        if idempotency_key in _synced_memory_sync_keys:
+            completed = Future()
+            completed.set_result(None)
+            return completed, False
+        future = _memory_sync_futures.get(idempotency_key)
+        if future is not None:
+            if not future.done():
+                return future, False
+            try:
+                future.result()
+                return future, False
+            except Exception:
+                pass
+        future = _memory_sync_executor.submit(
+            remember, geniffy_space_id, payload_text
+        )
+        _memory_sync_futures[idempotency_key] = future
+        return future, True
+
+
+def _remember_memory_sync_success(idempotency_key: str, future: Future) -> None:
+    with _memory_sync_futures_lock:
+        _synced_memory_sync_keys.add(idempotency_key)
+        if _memory_sync_futures.get(idempotency_key) is future:
+            _memory_sync_futures.pop(idempotency_key, None)
+
+
+async def _try_geniffy_sync(
+    idempotency_key: str,
+    geniffy_space_id: str,
+    payload_text: str,
+    timeout_seconds: float = _MEMORY_SYNC_TIMEOUT_SECONDS,
+    retries: int = 1,
+) -> tuple[bool, int, str, bool]:
+    attempts = 0
+    last_error = "MemoryServiceError"
+    for attempt in range(retries + 1):
+        future, started = _memory_sync_future(
+            idempotency_key, geniffy_space_id, payload_text
+        )
+        attempts += int(started)
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(asyncio.wrap_future(future)),
+                timeout=max(0.01, timeout_seconds),
+            )
+            _remember_memory_sync_success(idempotency_key, future)
+            return True, attempts, "", False
+        except asyncio.TimeoutError:
+            if future.done():
+                try:
+                    future.result()
+                    _remember_memory_sync_success(idempotency_key, future)
+                    return True, attempts, "", False
+                except Exception as exc:
+                    last_error = type(exc).__name__
+            else:
+                logger.warning(
+                    "Geniffy sync timed out for event %s; retaining its in-flight request.",
+                    idempotency_key,
+                )
+                return False, attempts, "TimeoutError", True
+        except Exception as exc:
+            last_error = type(exc).__name__
+        logger.warning(
+            "Geniffy sync attempt failed for event %s (%s).",
+            idempotency_key,
+            last_error,
+        )
+        if attempt < retries:
+            await asyncio.sleep(_MEMORY_SYNC_RETRY_PAUSE_SECONDS)
+    return False, attempts, last_error, False
+
+
+async def _sync_outbox_item(
+    item: Dict[str, Any], timeout_seconds: float
+) -> str:
+    if item["status"] != "pending":
+        return item["status"]
+    synced, attempts, error, in_flight = await _try_geniffy_sync(
+        item["idempotency_key"],
+        item["geniffy_space_id"],
+        item["payload_text"],
+        timeout_seconds=timeout_seconds,
+        retries=0,
+    )
+    if synced:
+        db.mark_memory_sync_synced(item["id"], attempts)
+        with _memory_sync_futures_lock:
+            _synced_memory_sync_keys.add(item["idempotency_key"])
+        return "synced"
+    db.mark_memory_sync_failed(
+        item["id"], error, attempts, keep_pending=in_flight
+    )
+    return "pending" if in_flight else "failed"
+
+
+async def _retry_memory_sync_item(item_id: int) -> None:
+    item = db.get_memory_sync_item(item_id)
+    if not item or item["status"] != "pending":
+        return
+    try:
+        await _sync_outbox_item(item, _MEMORY_SYNC_TIMEOUT_SECONDS)
+    except Exception as exc:
+        logger.error(
+            "Background Geniffy retry failed for outbox item %s (%s).",
+            item_id,
+            type(exc).__name__,
+        )
+
+
+async def _flush_patient_memory_sync(
+    patient_phone: str, timeout_seconds: float = 3.0
+) -> Dict[str, int]:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_seconds
+    items = await asyncio.to_thread(
+        db.list_memory_sync_items, patient_phone, "pending"
+    )
+    synced = 0
+    failed = 0
+    for item in items:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            break
+        try:
+            result = await asyncio.wait_for(
+                _sync_outbox_item(item, remaining),
+                timeout=remaining,
+            )
+        except asyncio.TimeoutError:
+            break
+        if result == "synced":
+            synced += 1
+        elif result == "failed":
+            failed += 1
+    return {"synced": synced, "failed": failed}
+
+
+async def _persist_memory_sync_fallback(
+    background_tasks: BackgroundTasks,
+    patient_phone: str,
+    geniffy_space_id: str,
+    source_type: str,
+    source_id: str,
+    payload_text: str,
+    attempts: int,
+    error: str,
+) -> Dict[str, Any]:
+    item_id = await asyncio.to_thread(
+        db.enqueue_memory_sync,
+        patient_phone,
+        geniffy_space_id,
+        payload_text,
+        source_type,
+        source_id,
+        attempts,
+    )
+    await asyncio.to_thread(
+        db.mark_memory_sync_failed,
+        item_id,
+        error,
+        0,
+        True,
+    )
+    item = await asyncio.to_thread(db.get_memory_sync_item, item_id)
+    if item and item["status"] == "pending":
+        background_tasks.add_task(_retry_memory_sync_item, item_id)
+        return {"id": item_id, "status": "queued"}
+    return {
+        "id": item_id,
+        "status": "synced" if item and item["status"] == "synced" else "failed",
+    }
+
+
+async def _sync_or_queue_memory(
+    background_tasks: BackgroundTasks,
+    patient_phone: str,
+    geniffy_space_id: str,
+    source_type: str,
+    source_id: str,
+    payload_text: str,
+) -> Dict[str, Any]:
+    idempotency_key = "{}:{}".format(source_type, source_id)
+    synced, attempts, error, _in_flight = await _try_geniffy_sync(
+        idempotency_key,
+        geniffy_space_id,
+        payload_text,
+    )
+    if synced:
+        return {"id": None, "status": "synced"}
+    return await _persist_memory_sync_fallback(
+        background_tasks,
+        patient_phone,
+        geniffy_space_id,
+        source_type,
+        source_id,
+        payload_text,
+        attempts,
+        error,
+    )
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -62,7 +290,8 @@ HOSPITALS = [
     "Medical College Kolkata",
 ]
 DEPARTMENTS = list(ai.OPD_DEPARTMENTS)
-MAX_CLINICAL_DOCUMENT_BYTES = 4 * 1024 * 1024
+MAX_CLINICAL_DOCUMENT_BYTES = 5 * 1024 * 1024
+MAX_CLINICAL_DOCUMENT_COUNT = 6
 ALLOWED_CLINICAL_DOCUMENT_TYPES = {
     "image/jpeg",
     "image/png",
@@ -408,27 +637,55 @@ def _form_bool(value: Any) -> bool:
     return str(value).strip().lower() in ("true", "1", "on", "yes")
 
 
-async def _read_clinical_upload(upload: Optional[UploadFile]) -> Optional[Dict[str, Any]]:
+async def _read_clinical_uploads(
+    uploads: List[UploadFile],
+) -> List[Dict[str, Any]]:
+    if len(uploads) > MAX_CLINICAL_DOCUMENT_COUNT:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload no more than {} documents at a time.".format(
+                MAX_CLINICAL_DOCUMENT_COUNT
+            ),
+        )
+    documents = []
+    for upload in uploads:
+        content_type = upload.content_type or ""
+        if content_type not in ALLOWED_CLINICAL_DOCUMENT_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Upload a JPEG, PNG, WebP image or PDF.",
+            )
+        file_data = await upload.read(MAX_CLINICAL_DOCUMENT_BYTES + 1)
+        if len(file_data) > MAX_CLINICAL_DOCUMENT_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail="Each uploaded document must be 5 MB or smaller.",
+            )
+        if not file_data:
+            raise HTTPException(status_code=400, detail="An uploaded document is empty.")
+        raw_filename = (
+            (upload.filename or "clinical-document")
+            .replace("\\", "/")
+            .rsplit("/", 1)[-1]
+        )
+        filename = re.sub(r"[^A-Za-z0-9._ -]", "_", raw_filename).strip(" .")[:150]
+        documents.append(
+            {
+                "filename": filename or "clinical-document",
+                "content_type": content_type,
+                "file_data": file_data,
+            }
+        )
+    return documents
+
+
+async def _read_clinical_upload(
+    upload: Optional[UploadFile],
+) -> Optional[Dict[str, Any]]:
     if upload is None:
         return None
-    content_type = upload.content_type or ""
-    if content_type not in ALLOWED_CLINICAL_DOCUMENT_TYPES:
-        raise HTTPException(
-            status_code=415,
-            detail="Upload a JPEG, PNG, WebP image or PDF.",
-        )
-    file_data = await upload.read(MAX_CLINICAL_DOCUMENT_BYTES + 1)
-    if len(file_data) > MAX_CLINICAL_DOCUMENT_BYTES:
-        raise HTTPException(status_code=413, detail="Uploaded document must be 4 MB or smaller.")
-    if not file_data:
-        raise HTTPException(status_code=400, detail="The uploaded document is empty.")
-    raw_filename = (upload.filename or "clinical-document").replace("\\", "/").rsplit("/", 1)[-1]
-    filename = re.sub(r"[^A-Za-z0-9._ -]", "_", raw_filename).strip(" .")[:150]
-    return {
-        "filename": filename or "clinical-document",
-        "content_type": content_type,
-        "file_data": file_data,
-    }
+    documents = await _read_clinical_uploads([upload])
+    return documents[0] if documents else None
 
 
 def _authorized_doctor_patient(
@@ -636,7 +893,7 @@ def appointments(
 
 
 @app.get("/api/patients/{patient_phone}/history")
-def patient_history(
+async def patient_history(
     patient_phone: str,
     user: Dict[str, Any] = Depends(current_user),
 ) -> Dict[str, Any]:
@@ -661,6 +918,7 @@ def patient_history(
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
 
+    await _flush_patient_memory_sync(normalized_phone, timeout_seconds=3.0)
     appointments = db.list_appointments(
         patient_phone=normalized_phone,
         status="completed",
@@ -846,6 +1104,7 @@ def patient_history(
 async def finish_appointment(
     appointment_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(current_user),
 ) -> Dict[str, Any]:
     _require_role(user, "doctor")
@@ -860,7 +1119,7 @@ async def finish_appointment(
     if not patient_account:
         raise HTTPException(status_code=404, detail="Patient account not found.")
 
-    upload: Optional[UploadFile] = None
+    uploads: List[UploadFile] = []
     if request.headers.get("content-type", "").startswith("multipart/form-data"):
         form = await request.form()
         try:
@@ -881,9 +1140,12 @@ async def finish_appointment(
             )
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail="Invalid visit completion details.") from exc
-        supplied_file = form.get("file")
-        if supplied_file and hasattr(supplied_file, "read") and getattr(supplied_file, "filename", None):
-            upload = supplied_file
+        supplied_files = list(form.getlist("files")) + list(form.getlist("file"))
+        uploads = [
+            item
+            for item in supplied_files
+            if hasattr(item, "read") and getattr(item, "filename", None)
+        ]
     else:
         try:
             payload = CompleteAppointmentRequest.model_validate(await request.json())
@@ -905,42 +1167,7 @@ async def finish_appointment(
             raise HTTPException(status_code=422, detail="Choose a supported referral hospital.")
         if payload.referral_department not in DEPARTMENTS:
             raise HTTPException(status_code=422, detail="Choose a supported referral department.")
-    upload_data = await _read_clinical_upload(upload)
-    if upload_data and upload_data["content_type"] != "application/pdf":
-        try:
-            extracted = ai.extract_prescription(
-                patient_account["geniffy_space_id"],
-                upload_data["file_data"],
-                upload_data["content_type"],
-            )
-        except MemoryServiceError as exc:
-            raise _memory_failure(exc)
-        except ai.AIServiceError as exc:
-            raise HTTPException(status_code=503, detail=str(exc))
-        extracted_lines = []
-        if extracted.get("diagnosis"):
-            extracted_lines.append("Report diagnosis: {}".format(extracted["diagnosis"]))
-        for item in extracted.get("medicines", []):
-            if isinstance(item, dict) and item.get("name"):
-                medicines.append(
-                    PrescriptionMedicine(
-                        name=item["name"],
-                        dose=str(item.get("dose") or ""),
-                    )
-                )
-        payload.allergies.extend(
-            item for item in extracted.get("allergies", []) if isinstance(item, str)
-        )
-        for item in extracted.get("tests", []):
-            if isinstance(item, dict) and item.get("name"):
-                extracted_lines.append(
-                    "Report lab test: {} {} {}".format(
-                        item["name"], item.get("date") or "", item.get("result") or ""
-                    ).strip()
-                )
-        if extracted.get("notes"):
-            extracted_lines.append(str(extracted["notes"]))
-        report_details = "\n".join(part for part in [report_details, *extracted_lines] if part)
+    upload_data = await _read_clinical_uploads(uploads)
 
     facts = [
         "Clinician-submitted OPD visit record.",
@@ -986,14 +1213,6 @@ async def finish_appointment(
         )
     if report_details:
         facts.append("Uploaded report details reviewed for this visit: {}.".format(report_details))
-    try:
-        remember(
-            patient_account["geniffy_space_id"],
-            "\n".join(facts),
-        )
-    except MemoryServiceError as exc:
-        raise _memory_failure(exc)
-
     completion = {
         "prescription_medicines": json.dumps(
             [medicine.model_dump() for medicine in medicines], ensure_ascii=False
@@ -1027,23 +1246,40 @@ async def finish_appointment(
             ),
         }
     if upload_data:
-        completion["document"] = {
-            "patient_phone": appointment.get("patient_phone") or patient_account["phone"],
-            "doc_type": "prescription",
-            "appointment_id": appointment_id,
-            "lab_order_id": None,
-            "hospital": appointment["hospital"],
-            "uploaded_by_name": user["display_name"],
-            "uploaded_by_role": "doctor",
-            **upload_data,
-        }
+        completion["documents"] = [
+            {
+                "patient_phone": appointment.get("patient_phone") or patient_account["phone"],
+                "doc_type": "prescription",
+                "appointment_id": appointment_id,
+                "lab_order_id": None,
+                "hospital": appointment["hospital"],
+                "uploaded_by_name": user["display_name"],
+                "uploaded_by_role": "doctor",
+                **item,
+            }
+            for item in upload_data
+        ]
     completed = db.complete_appointment(appointment_id, completion)
     if not completed:
         raise HTTPException(status_code=409, detail="Appointment is no longer booked.")
+    memory_sync = await _sync_or_queue_memory(
+        background_tasks,
+        appointment.get("patient_phone") or patient_account["phone"],
+        patient_account["geniffy_space_id"],
+        "appointment",
+        str(appointment_id),
+        "\n".join(facts),
+    )
     return {
         "appointment": _appointment_with_documents(completed),
         "status": "completed",
-        "message": "Visit facts saved to the patient's Geniffy memory.",
+        "memory_sync_status": memory_sync["status"],
+        "memory_sync": memory_sync,
+        "message": (
+            "Visit facts saved and synced to Geniffy."
+            if memory_sync["status"] == "synced"
+            else "Visit saved; Geniffy memory is syncing in the background."
+        ),
     }
 
 
@@ -1089,6 +1325,7 @@ def lab_orders(
 async def finish_lab_order(
     order_id: int,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: Dict[str, Any] = Depends(current_user),
 ) -> Dict[str, Any]:
     _require_role(user, "nurse")
@@ -1100,7 +1337,7 @@ async def finish_lab_order(
     if order["status"] != "pending":
         raise HTTPException(status_code=409, detail="This lab order is already completed.")
 
-    upload: Optional[UploadFile] = None
+    uploads: List[UploadFile] = []
     if request.headers.get("content-type", "").startswith("multipart/form-data"):
         form = await request.form()
         try:
@@ -1111,9 +1348,12 @@ async def finish_lab_order(
             )
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail="Invalid lab result details.") from exc
-        supplied_file = form.get("file")
-        if supplied_file and hasattr(supplied_file, "read") and getattr(supplied_file, "filename", None):
-            upload = supplied_file
+        supplied_files = list(form.getlist("files")) + list(form.getlist("file"))
+        uploads = [
+            item
+            for item in supplied_files
+            if hasattr(item, "read") and getattr(item, "filename", None)
+        ]
     else:
         try:
             payload = CompleteLabOrderRequest.model_validate(await request.json())
@@ -1144,43 +1384,12 @@ async def finish_lab_order(
     patient = db.get_user_by_phone(order["patient_phone"])
     if not patient:
         raise HTTPException(status_code=404, detail="Patient account not found.")
-    upload_data = await _read_clinical_upload(upload)
-    if upload_data and upload_data["content_type"] != "application/pdf":
-        try:
-            extracted = ai.extract_prescription(
-                patient["geniffy_space_id"],
-                upload_data["file_data"],
-                upload_data["content_type"],
-            )
-        except MemoryServiceError as exc:
-            raise _memory_failure(exc)
-        except ai.AIServiceError as exc:
-            raise HTTPException(status_code=503, detail=str(exc))
-        extracted_summaries = [
-            str(value).strip()
-            for value in (extracted.get("diagnosis"), extracted.get("notes"))
-            if value and str(value).strip()
-        ]
-        if extracted_summaries:
-            summary = "\n".join(filter(None, [summary, *extracted_summaries]))
-        for item in extracted.get("tests", []):
-            if not isinstance(item, dict) or not item.get("name"):
-                continue
-            test_name = str(item["name"]).strip()
-            if test_name.casefold() not in allowed_names:
-                continue
-            details.append(
-                LabResultDetail(
-                    test_name=requested_by_case[test_name.casefold()],
-                    value=str(item.get("result") or ""),
-                    findings=str(item.get("notes") or ""),
-                )
-            )
+    upload_data = await _read_clinical_uploads(uploads)
 
     if not summary and not any(
         item.value.strip() or item.findings.strip()
         for item in details
-    ):
+    ) and not upload_data:
         raise HTTPException(
             status_code=422,
             detail="Provide a result summary or at least one result value/finding.",
@@ -1225,30 +1434,28 @@ async def finish_lab_order(
                 " " + result_text if result_text else "",
             )
         )
-    try:
-        remember(patient["geniffy_space_id"], "\n".join(report_lines))
-    except MemoryServiceError as exc:
-        raise _memory_failure(exc)
-
     completed = db.complete_lab_order(
         order_id,
         {
             "result_summary": summary,
             "result_details": json.dumps(detail_payload, ensure_ascii=False),
-            "report_image_name": upload_data["filename"] if upload_data else None,
+            "report_image_name": ", ".join(item["filename"] for item in upload_data) or None,
             "completed_by_nurse": user["user_id"],
             **(
                 {
-                    "document": {
-                        "patient_phone": order["patient_phone"],
-                        "doc_type": "lab_report",
-                        "appointment_id": order["appointment_id"],
-                        "lab_order_id": order_id,
-                        "hospital": order["hospital"],
-                        "uploaded_by_name": user["display_name"],
-                        "uploaded_by_role": "nurse",
-                        **upload_data,
-                    }
+                    "documents": [
+                        {
+                            "patient_phone": order["patient_phone"],
+                            "doc_type": "lab_report",
+                            "appointment_id": order["appointment_id"],
+                            "lab_order_id": order_id,
+                            "hospital": order["hospital"],
+                            "uploaded_by_name": user["display_name"],
+                            "uploaded_by_role": "nurse",
+                            **item,
+                        }
+                        for item in upload_data
+                    ]
                 }
                 if upload_data
                 else {}
@@ -1257,10 +1464,24 @@ async def finish_lab_order(
     )
     if not completed:
         raise HTTPException(status_code=409, detail="Lab order is no longer pending.")
+    memory_sync = await _sync_or_queue_memory(
+        background_tasks,
+        order["patient_phone"],
+        patient["geniffy_space_id"],
+        "lab_order",
+        str(order_id),
+        "\n".join(report_lines),
+    )
     return {
         "lab_order": _lab_order_with_documents(completed),
         "status": "completed",
-        "message": "Verified report published to the patient's Geniffy memory.",
+        "memory_sync_status": memory_sync["status"],
+        "memory_sync": memory_sync,
+        "message": (
+            "Verified report saved and synced to Geniffy."
+            if memory_sync["status"] == "synced"
+            else "Report saved to the patient profile; Geniffy memory is syncing in the background."
+        ),
     }
 
 
@@ -1314,9 +1535,11 @@ def hospitals(user: Dict[str, str] = Depends(current_user)) -> Dict[str, List[st
 
 
 @app.post("/api/visits")
-def save_visit(
-    request: VisitRequest, user: Dict[str, str] = Depends(current_user)
-) -> Dict[str, str]:
+async def save_visit(
+    request: VisitRequest,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, str] = Depends(current_user),
+) -> Dict[str, Any]:
     _require_role(user, "patient")
     _require_consent(request.consent)
     if not _check_record_content(request):
@@ -1329,16 +1552,42 @@ def save_visit(
         request.allergies,
         request.tests,
     )
-    try:
-        source = remember(_memory_id(user), note)
-    except MemoryServiceError as exc:
-        raise _memory_failure(exc)
-    source_id = getattr(source, "id", None)
-    return {"status": "saved", "message": "Verified visit saved to private patient memory.", "source_id": str(source_id or "")}
+    memory_sync = await _sync_or_queue_memory(
+        background_tasks,
+        user["phone"],
+        _memory_id(user),
+        "appointment",
+        "patient-visit:{}".format(uuid.uuid4().hex),
+        note,
+    )
+    return {
+        "status": "saved",
+        "message": "Verified visit saved to private patient memory.",
+        "memory_sync_status": memory_sync["status"],
+        "memory_sync": memory_sync,
+    }
+
+
+@app.post("/api/memory-sync/retry")
+async def retry_memory_sync(
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    _require_role(user, "patient")
+    patient_phone = user["phone"]
+    await asyncio.to_thread(db.retry_failed_memory_sync, patient_phone)
+    result = await _flush_patient_memory_sync(patient_phone, timeout_seconds=3.0)
+    pending = await asyncio.to_thread(
+        db.list_memory_sync_items, patient_phone, "pending"
+    )
+    return {
+        "status": "queued" if pending else "synced",
+        "synced": result["synced"],
+        "pending": len(pending),
+    }
 
 
 @app.post("/api/brief")
-def load_brief(
+async def load_brief(
     request: BriefRequest, user: Dict[str, Any] = Depends(current_user)
 ) -> Dict[str, Any]:
     if user["role"] == "doctor":
@@ -1353,7 +1602,11 @@ def load_brief(
     else:
         _require_role(user, "patient")
         memory_id = _memory_id(user)
+        patient_phone = user["phone"]
         brief_hospital = request.hospital
+    if user["role"] == "doctor":
+        patient_phone = patient["phone"]
+    await _flush_patient_memory_sync(patient_phone, timeout_seconds=3.0)
     try:
         return ai.generate_brief(
             memory_id, request.reason, brief_hospital, request.language
@@ -1392,8 +1645,10 @@ def check_proposal(
 
 
 @app.post("/api/continue")
-def continue_care(
-    request: ContinueRequest, user: Dict[str, str] = Depends(current_user)
+async def continue_care(
+    request: ContinueRequest,
+    background_tasks: BackgroundTasks,
+    user: Dict[str, str] = Depends(current_user),
 ) -> Dict[str, Any]:
     _require_role(user, "patient")
     _require_consent(request.consent)
@@ -1426,11 +1681,20 @@ def continue_care(
         [],
         tests,
     )
-    try:
-        remember(_memory_id(user), note)
-    except MemoryServiceError as exc:
-        raise _memory_failure(exc)
-    return {"status": "saved", "message": "The reviewed item was added to patient memory."}
+    memory_sync = await _sync_or_queue_memory(
+        background_tasks,
+        user["phone"],
+        _memory_id(user),
+        "appointment",
+        "patient-continue:{}".format(uuid.uuid4().hex),
+        note,
+    )
+    return {
+        "status": "saved",
+        "message": "The reviewed item was added to patient memory.",
+        "memory_sync_status": memory_sync["status"],
+        "memory_sync": memory_sync,
+    }
 
 
 @app.post("/api/prescription/ocr")
@@ -1506,7 +1770,10 @@ def delete_history(
 ) -> Dict[str, str]:
     _require_role(user, "patient")
     try:
-        forget(_memory_id(user))
+        memory_id = _memory_id(user)
+        with memory_operation_lock:
+            db.cancel_memory_sync_for_space(memory_id)
+            forget(memory_id)
         return {"status": "forgotten", "message": "Patient memory history was deleted."}
     except MemoryServiceError as exc:
         raise _memory_failure(exc)

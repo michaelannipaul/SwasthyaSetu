@@ -23,6 +23,7 @@ except Exception as exc:  # Keep the API bootable so setup errors surface on use
     logger.error("Geniffy client initialization failed: %s", exc)
 _identified_spaces = set()
 _identity_lock = threading.Lock()
+operation_lock = threading.RLock()
 
 
 class MemoryServiceError(RuntimeError):
@@ -84,12 +85,13 @@ def recall(user_id: str, cue: str) -> str:
 def remember(user_id: str, record_text: str) -> Any:
     if not record_text.strip():
         raise ValueError("A verified clinical record is required.")
-    return _call(
-        "add memory",
-        lambda: space_for(user_id).memories.add(
-            messages=[{"role": "user", "content": record_text}]
-        ),
-    )
+    with operation_lock:
+        return _call(
+            "add memory",
+            lambda: space_for(user_id).memories.add(
+                messages=[{"role": "user", "content": record_text}]
+            ),
+        )
 
 
 def correct_memory(user_id: str, memory_id: str, corrected_text: str) -> Any:
@@ -159,10 +161,11 @@ def forget(user_id: str) -> Any:
         if user_id.startswith(("user_", "phone_"))
         else "user_{}".format(user_id)
     )
-    result = _call("forget space", lambda: _ready_client().forget_space(space_name))
-    with _identity_lock:
-        _identified_spaces.discard(space_name)
-    return result
+    with operation_lock:
+        result = _call("forget space", lambda: _ready_client().forget_space(space_name))
+        with _identity_lock:
+            _identified_spaces.discard(space_name)
+        return result
 
 
 def run_geniffy_smoke_test() -> str:

@@ -59,10 +59,6 @@ def test_visit_write_requires_explicit_consent():
 
 
 def test_visit_payload_accepts_iso_dates_optional_dose_and_tests(monkeypatch):
-    class Source:
-        id = "test-source"
-
-    monkeypatch.setattr(main, "remember", lambda user_id, record_text: Source())
     response = client.post(
         "/api/visits",
         headers={"Authorization": "Bearer {}".format(_token())},
@@ -83,7 +79,31 @@ def test_visit_payload_accepts_iso_dates_optional_dose_and_tests(monkeypatch):
         },
     )
     assert response.status_code == 200
-    assert response.json()["source_id"] == "test-source"
+    memory_sync = response.json()["memory_sync"]
+    assert memory_sync["status"] == "synced"
+    assert main.db.list_memory_sync_items("9000000001") == []
+
+
+def test_forgetting_memory_cancels_queued_geniffy_writes(monkeypatch):
+    space_id = "user_rahul_das"
+    outbox_id = main.db.enqueue_memory_sync(
+        "9000000001",
+        space_id,
+        "A pending clinical note.",
+        "appointment",
+        "forget-check",
+    )
+    monkeypatch.setattr(main, "forget", lambda _space_id: None)
+    response = client.request(
+        "DELETE",
+        "/api/memory",
+        headers={"Authorization": "Bearer {}".format(_token())},
+        json={"confirmation": "FORGET"},
+    )
+    assert response.status_code == 200
+    cancelled = main.db.get_memory_sync_item(outbox_id)
+    assert cancelled["status"] == "failed"
+    assert cancelled["payload_text"] == ""
 
 
 def test_clash_check_route_alias_uses_proposal_checker(monkeypatch):

@@ -109,4 +109,25 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
     assert connection.execute(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'clinical_documents_patient_phone_idx'"
     ).fetchone() is not None
+    outbox_columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(memory_sync_outbox)")
+    }
+    assert {
+        "id",
+        "idempotency_key",
+        "patient_phone",
+        "geniffy_space_id",
+        "payload_text",
+        "source_type",
+        "source_id",
+        "status",
+        "attempts",
+        "last_error",
+        "created_at",
+        "synced_at",
+    } <= outbox_columns
+    assert {"record_text", "next_attempt_at", "updated_at"}.isdisjoint(outbox_columns)
+    assert connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'memory_sync_outbox_ready_idx'"
+    ).fetchone() is not None
     connection.close()

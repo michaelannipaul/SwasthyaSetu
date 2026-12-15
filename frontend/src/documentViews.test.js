@@ -15,9 +15,10 @@ const traverse = babelTraverse.default || babelTraverse;
 test("App document handler and role views have valid bindings", () => {
   const ast = parser.parse(source, { sourceType: "module", plugins: ["jsx"] });
   const browserGlobals = new Set([
-    "Array", "Boolean", "Date", "Error", "FormData", "JSON", "Promise", "String",
+    "AbortController", "Array", "Boolean", "Date", "document", "Error", "File",
+    "FormData", "JSON", "Math", "Promise", "String",
     "URL", "URLSearchParams", "clearTimeout", "encodeURIComponent", "fetch",
-    "sessionStorage", "setTimeout", "undefined", "window",
+    "createImageBitmap", "sessionStorage", "setTimeout", "undefined", "window",
   ]);
   const unresolved = [];
   const missingComponents = [];
@@ -96,6 +97,9 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       doctorLabReports: "Lab reports",
       nurseName: "Pathlab staff",
       documents: "Documents",
+      imageBadge: "Image",
+      pdfBadge: "PDF",
+      openNewTab: "Open in new tab",
       noTests: "No tests",
     };
     const prescription = {
@@ -132,7 +136,8 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       busy: "",
       labOrders: [],
     }));
-    assert.match(patientBooking, /View prescription/);
+    assert.match(patientBooking, /visit\.pdf/);
+    assert.match(patientBooking, /PDF/);
 
     const patientLabReport = render(React.createElement(LabReportCard, {
       order: {
@@ -147,15 +152,16 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       t,
       onOpenDocument: openDocument,
     }));
-    assert.match(patientLabReport, /View lab report/);
+    assert.match(patientLabReport, /cbc\.png/);
+    assert.match(patientLabReport, /Image/);
 
     const nurseQueue = render(React.createElement(DocumentLinks, {
       documents: [prescription, labReport],
       t,
       onOpenDocument: openDocument,
     }));
-    assert.match(nurseQueue, /View prescription/);
-    assert.match(nurseQueue, /View lab report/);
+    assert.match(nurseQueue, /visit\.pdf/);
+    assert.match(nurseQueue, /cbc\.png/);
 
     const doctorHistory = render(React.createElement(ClinicalHistoryPanel, {
       history: {
@@ -179,8 +185,8 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       t,
       onOpenDocument: openDocument,
     }));
-    assert.match(doctorHistory, /View prescription/);
-    assert.match(doctorHistory, /View lab report/);
+    assert.match(doctorHistory, /visit\.pdf/);
+    assert.match(doctorHistory, /cbc\.png/);
   } finally {
     await vite.close();
   }
