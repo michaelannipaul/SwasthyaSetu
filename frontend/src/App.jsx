@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, AlertCircle, CheckCircle2, Clock3, HeartPulse, Hospital,
-  Languages, LoaderCircle, LockKeyhole, LogOut, RefreshCw, ShieldCheck,
-  Stethoscope, Trash2, Upload, UserRound, X,
+  Activity, AlertCircle, CheckCircle2, Clock3, Download, FileText,
+  HeartPulse, Hospital, Languages, LoaderCircle, LockKeyhole, LogOut,
+  RefreshCw, ShieldCheck, Stethoscope, Trash2, Upload, UserRound, X,
 } from "lucide-react";
 import { apiError } from "./apiError.js";
 
@@ -83,6 +83,15 @@ const TEXT = {
     pendingAtLab: "Pending at Pathlab", reportReady: "Report ready",
     doctorLabReports: "Completed Pathlab reports", noDoctorLabReports: "No Pathlab reports for this patient.",
     selectAllTests: "Confirm every ordered test is completed before publishing.",
+    clinicalHighlights: "Recent clinical highlights", latest: "Latest",
+    history: "Structured visit history", noHistory: "No completed visits recorded.",
+    activeReferral: "Active referral", recentMedicines: "Recent medicines",
+    recentVisit: "Most recent visit", doctorNotes: "Doctor notes",
+    documents: "Uploaded documents", viewPrescription: "View prescription",
+    viewLabReport: "View lab report", download: "Download", close: "Close",
+    chooseDocument: "Choose image or PDF", fileTooLarge: "Files must be 4 MB or smaller.",
+    noAllergies: "No allergy details recorded.", nurseName: "Pathlab staff",
+    visitDate: "Date", visitDoctor: "Doctor", viewDocument: "View document",
   },
   bn: {
     tagline: "চিকিৎসার ধারাবাহিকতা", title: "নতুন হাসপাতালে যেন আবার শূন্য থেকে শুরু না হয়।",
@@ -144,6 +153,18 @@ const TEXT = {
     pendingAtLab: "প্যাথল্যাবে অপেক্ষমাণ", reportReady: "রিপোর্ট প্রস্তুত",
     doctorLabReports: "সম্পন্ন প্যাথল্যাব রিপোর্ট", noDoctorLabReports: "এই রোগীর কোনো প্যাথল্যাব রিপোর্ট নেই।",
     selectAllTests: "প্রকাশের আগে প্রতিটি অনুরোধ করা পরীক্ষা সম্পন্ন হয়েছে নিশ্চিত করুন।",
+    clinicalHighlights: "সাম্প্রতিক চিকিৎসার গুরুত্বপূর্ণ তথ্য",
+    latest: "সর্বশেষ", history: "ভিজিটের বিস্তারিত ইতিহাস",
+    noHistory: "সম্পন্ন ভিজিটের তথ্য নেই।",
+    activeReferral: "সক্রিয় রেফারেল", recentMedicines: "সাম্প্রতিক ওষুধ",
+    recentVisit: "সর্বশেষ ভিজিট", doctorNotes: "চিকিৎসকের নোট",
+    documents: "আপলোড করা নথি", viewPrescription: "প্রেসক্রিপশন দেখুন",
+    viewLabReport: "ল্যাব রিপোর্ট দেখুন", download: "ডাউনলোড", close: "বন্ধ করুন",
+    chooseDocument: "ছবি বা PDF বাছুন",
+    fileTooLarge: "ফাইল ৪ MB বা তার কম হতে হবে।",
+    noAllergies: "অ্যালার্জির তথ্য নথিভুক্ত নেই।",
+    nurseName: "প্যাথল্যাব কর্মী", visitDate: "তারিখ", visitDoctor: "চিকিৎসক",
+    viewDocument: "নথি দেখুন",
   },
 };
 
@@ -171,6 +192,8 @@ export default function App() {
   const [memories, setMemories] = useState([]);
   const [patientLabOrders, setPatientLabOrders] = useState([]);
   const [doctorPatientLabOrders, setDoctorPatientLabOrders] = useState([]);
+  const [patientHistory, setPatientHistory] = useState(null);
+  const [documentPreview, setDocumentPreview] = useState(null);
   const [labOrders, setLabOrders] = useState([]);
   const [nurseHospitalFilter, setNurseHospitalFilter] = useState("all");
   const [nurseStatus, setNurseStatus] = useState("pending");
@@ -198,6 +221,12 @@ export default function App() {
   const [report, setReport] = useState(null);
   const [consent, setConsent] = useState(false);
   const t = TEXT[language];
+
+  useEffect(() => {
+    const objectUrl = documentPreview?.url;
+    if (!objectUrl) return undefined;
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [documentPreview?.url]);
 
   const request = useCallback(async (path, options = {}) => {
     const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) };
@@ -242,6 +271,7 @@ export default function App() {
         sessionStorage.removeItem(SESSION_TOKEN_KEY);
         setToken("");
         setProfile(null);
+        setDocumentPreview(null);
       });
   }, [request, token]);
 
@@ -313,10 +343,12 @@ export default function App() {
     setMemories([]);
     setPatientLabOrders([]);
     setDoctorPatientLabOrders([]);
+    setPatientHistory(null);
     setLabOrders([]);
     setSelected(null);
     setBrief(null);
     setSelectedLabOrder(null);
+    setDocumentPreview(null);
   }
 
   async function findDepartment(event) {
@@ -363,6 +395,7 @@ export default function App() {
   async function openPatient(appointment) {
     setSelected(appointment);
     setBrief(null);
+    setPatientHistory(null);
     setDoctorPatientLabOrders([]);
     setVisitNotes("");
     setMedicines([]);
@@ -380,7 +413,7 @@ export default function App() {
     setConsent(false);
     setBusy("brief");
     try {
-      const [data, labData] = await Promise.all([
+      const [data, labData, historyData] = await Promise.all([
         request("/api/brief", {
           method: "POST",
           body: JSON.stringify({
@@ -389,13 +422,48 @@ export default function App() {
           }),
         }),
         request(`/api/lab-orders?patient_phone=${encodeURIComponent(appointment.patient_phone)}`),
+        request(`/api/patients/${encodeURIComponent(appointment.patient_phone)}/history`),
       ]);
       setBrief(data);
       setDoctorPatientLabOrders(labData.lab_orders || []);
+      setPatientHistory(historyData);
     } catch (error) {
       setToast(error.message);
     } finally {
       setBusy("");
+    }
+
+    async function openDocument(document) {
+      setBusy("document");
+      try {
+        const response = await fetch(`${API}/api/documents/${document.id}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(apiError(data));
+        }
+        const blob = await response.blob();
+        setDocumentPreview({
+          url: URL.createObjectURL(blob),
+          filename: document.filename,
+          contentType: document.content_type || blob.type,
+        });
+      } catch (error) {
+        setToast(error.message || t.error);
+      } finally {
+        setBusy("");
+      }
+    }
+
+    function chooseUpload(event, setFile) {
+      const file = event.target.files?.[0] || null;
+      if (file && file.size > 4 * 1024 * 1024) {
+        event.target.value = "";
+        setToast(t.fileTooLarge);
+        return;
+      }
+      setFile(file);
     }
   }
 
@@ -655,12 +723,12 @@ export default function App() {
             </section>
             <section className="content-card">
               <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
-              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} busy={busy} labOrders={patientLabOrders} />)}</div> : <EmptyState text={t.noBookings} />}
+              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div> : <EmptyState text={t.noBookings} />}
             </section>
             <section className="content-card">
               <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
               {patientLabOrders.filter((order) => order.status === "completed").length
-                ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} />)}</div>
+                ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} />)}</div>
                 : <EmptyState text={t.noLabReports} />}
             </section>
             <section className="content-card memory-card">
@@ -683,15 +751,18 @@ export default function App() {
               </div>
               {labOrders.length ? <div className="lab-queue-list">{labOrders.map((order) => {
                 const requested = (order.tests_requested || []).map((item) => typeof item === "string" ? item : item.name);
-                return <button className={`lab-queue-item ${selectedLabOrder?.id === order.id ? "selected" : ""}`} key={order.id} disabled={order.status === "pending" && order.hospital !== profile.hospital} title={order.status === "pending" && order.hospital !== profile.hospital ? t.outsideHospital : ""} onClick={() => openLabOrder(order)}>
-                  <span className="avatar"><UserRound size={16} /></span>
-                  <span className="lab-order-identity"><b>{order.patient_name}</b><small>{t.patientPhone}: {order.patient_phone}</small><small>{order.hospital} · {t.orderedBy}: {order.ordered_by_doctor}</small><span className="keyword-list">{requested.map((test) => <i key={test}>{test}</i>)}</span>{order.instructions && <small>{t.pathlabInstructions}: {order.instructions}</small>}</span>
-                  <span className={`status-pill ${order.status}`}>{order.status === "completed" ? t.completedLab : t.pendingLab}</span>
-                </button>;
+                return <article className={`lab-queue-item ${selectedLabOrder?.id === order.id ? "selected" : ""}`} key={order.id}>
+                  <button className="lab-queue-select" disabled={order.status === "pending" && order.hospital !== profile.hospital} title={order.status === "pending" && order.hospital !== profile.hospital ? t.outsideHospital : ""} onClick={() => openLabOrder(order)}>
+                    <span className="avatar"><UserRound size={16} /></span>
+                    <span className="lab-order-identity"><b>{order.patient_name}</b><small>{t.patientPhone}: {order.patient_phone}</small><small>{order.hospital} · {t.orderedBy}: {order.ordered_by_doctor}</small><span className="keyword-list">{requested.map((test) => <i key={test}>{test}</i>)}</span>{order.instructions && <small>{t.pathlabInstructions}: {order.instructions}</small>}</span>
+                    <span className={`status-pill ${order.status}`}>{order.status === "completed" ? t.completedLab : t.pendingLab}</span>
+                  </button>
+                  {order.hospital === profile.hospital && <DocumentLinks documents={order.documents} t={t} onOpenDocument={openDocument} />}
+                </article>;
               })}</div> : <EmptyState text={nurseStatus === "pending" ? t.noQueue : t.noLabReports} />}
             </section>
             <section className="content-card">
-              {!selectedLabOrder ? <EmptyState text={t.selectLabOrder} /> : selectedLabOrder.status === "completed" ? <LabReportCard order={selectedLabOrder} t={t} /> : <>
+              {!selectedLabOrder ? <EmptyState text={t.selectLabOrder} /> : selectedLabOrder.status === "completed" ? <LabReportCard order={selectedLabOrder} t={t} onOpenDocument={openDocument} /> : <>
                 <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.completeLab}</h2><p>{selectedLabOrder.patient_name} · {selectedLabOrder.hospital}</p></div></div>
                 <p className="lab-patient-phone">{t.patientPhone}: <b>{selectedLabOrder.patient_phone}</b></p>
                 <form className="lab-result-form" onSubmit={publishLabReport}>
@@ -710,7 +781,7 @@ export default function App() {
                     </div>;
                   })}
                   <label className="field">{t.resultSummary}<textarea rows="3" value={labSummary} onChange={(event) => setLabSummary(event.target.value)} /></label>
-                  <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{labReport?.name || (language === "bn" ? "ছবি আপলোড করুন" : "Choose image")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setLabReport(event.target.files?.[0] || null)} /></span></label>
+                  <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{labReport?.name || t.chooseDocument}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUpload(event, setLabReport)} /></span></label>
                   <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length || (!labSummary.trim() && !labResultDetails.some((item) => item.value.trim() || item.findings.trim()) && !labReport)}>
                     {busy === "publish-lab" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.publishReport}
                   </button>
@@ -730,6 +801,7 @@ export default function App() {
               {!selected ? <EmptyState text={t.selectPatient} /> : <>
                 <div className="section-head"><div className="head-icon teal"><ShieldCheck size={20} /></div><div><h2>{t.brief}</h2><p>{selected.patient_name} · {selected.department} · {selected.hospital}</p></div><span className="time-badge"><Clock3 size={14} />30-SECOND READ</span></div>
                 {busy === "brief" ? <EmptyState text={t.loading} /> : brief && <>
+                  <ClinicalHighlights highlights={patientHistory?.latest_highlights} t={t} />
                   <div className="safety-checks"><b>{t.safety}</b><div className={brief.allergies?.length ? "safety-red" : "safety-amber"}><AlertCircle size={16} />{brief.allergies?.length ? `${t.redCheck} ${brief.allergies.join(" · ")}` : t.amberCheck}</div><div className="safety-amber"><ShieldCheck size={16} />{t.amberCheck}</div></div>
                   <div className="clinical-columns">
                     <div className="brief-grid">
@@ -737,9 +809,10 @@ export default function App() {
                       <BriefPanel title={t.meds} values={(brief.medications || []).map((item) => [item.name, item.dose, item.status].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
                       <BriefPanel title={t.labs} values={(brief.recent_tests || []).map((item) => [item.name, item.date, item.hospital, item.result].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
                     </div>
-                    <LabReportsPanel reports={doctorPatientLabOrders.filter((order) => order.status === "completed")} t={t} />
+                    <LabReportsPanel reports={doctorPatientLabOrders.filter((order) => order.status === "completed")} t={t} onOpenDocument={openDocument} />
                   </div>
                   <div className="summary-panel"><div className="panel-title"><span className="panel-icon blue"><Activity size={16} /></span><h3>{language === "bn" ? "সারাংশ" : "Clinical summary"}</h3></div><p>{brief.summary || t.emptyBrief}</p></div>
+                  <ClinicalHistoryPanel history={patientHistory} t={t} onOpenDocument={openDocument} />
                   <form className="complete-form" onSubmit={completeVisit}>
                     <h3>{language === "bn" ? "চিকিৎসা চালিয়ে যান" : "Continue care"}</h3>
                     <label className="field">{t.visitNotes}<textarea rows="3" value={visitNotes} onChange={(event) => setVisitNotes(event.target.value)} /></label>
@@ -791,7 +864,7 @@ export default function App() {
                       </div>}
                     </section>
                     <label className="field">{t.allergies}<input value={allergies} onChange={(event) => setAllergies(event.target.value)} placeholder="Separate with commas" /></label>
-                    <label className="field report-picker">{t.report}<span className="button secondary"><Upload size={15} />{report?.name || (language === "bn" ? "রিপোর্ট আপলোড করুন" : "Upload report")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setReport(event.target.files?.[0] || null)} /></span></label>
+                    <label className="field report-picker">{t.report}<span className="button secondary"><Upload size={15} />{report?.name || t.chooseDocument}<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUpload(event, setReport)} /></span></label>
                     <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="checkmark">✓</span><span>{t.consent}</span></label>
                     <button className="button primary" disabled={busy === "complete" || !consent || (testsOrdered && !orderedTests.length) || (referred && !referralReason.trim())}>{busy === "complete" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.completeVisit}</button>
                   </form>
@@ -802,6 +875,11 @@ export default function App() {
         )}
         <footer className="app-footer"><span><HeartPulse size={14} /> SwasthyaSetu · OPD continuity</span><span>Decision support only · Verify with the patient</span></footer>
       </main>
+      {documentPreview && <DocumentPreviewModal
+        document={documentPreview}
+        t={t}
+        onClose={() => setDocumentPreview(null)}
+      />}
       <Toast message={toast} onClose={() => setToast("")} />
     </div>
   );
@@ -811,7 +889,7 @@ function SectionTitle({ icon, title }) {
   return <div className="section-head"><div className="head-icon teal">{icon}</div><div><h2>{title}</h2></div></div>;
 }
 
-function AppointmentCard({ appointment, t, onBookReferred, busy, labOrders }) {
+function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
   const labOrder = labOrders.find((order) => order.appointment_id === appointment.id);
@@ -833,6 +911,7 @@ function AppointmentCard({ appointment, t, onBookReferred, busy, labOrders }) {
           <div><b>{t.referralBanner}: {appointment.referral_hospital} · {appointment.referral_department}</b><p>{appointment.referral_reason}</p></div>
           <button className="button primary" onClick={() => onBookReferred(appointment)} disabled={busy === "referral"}>{busy === "referral" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />}{t.bookReferred}</button>
         </div>}
+        <DocumentLinks documents={appointment.documents} t={t} onOpenDocument={onOpenDocument} />
       </div>}
     </article>
   );
@@ -849,14 +928,14 @@ function CareTestChecklist({ tests, labOrder, t }) {
   })}</div>;
 }
 
-function LabReportsPanel({ reports, t }) {
+function LabReportsPanel({ reports, t, onOpenDocument }) {
   return <section className="doctor-lab-reports">
     <h3>{t.doctorLabReports}</h3>
-    {reports.length ? <div className="lab-report-list">{reports.map((order) => <LabReportCard key={order.id} order={order} t={t} />)}</div> : <p className="empty-note">{t.noDoctorLabReports}</p>}
+    {reports.length ? <div className="lab-report-list">{reports.map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={onOpenDocument} />)}</div> : <p className="empty-note">{t.noDoctorLabReports}</p>}
   </section>;
 }
 
-function LabReportCard({ order, t }) {
+function LabReportCard({ order, t, onOpenDocument }) {
   const details = order.result_details || {};
   const results = Array.isArray(details) ? details : details.results || [];
   const completedTests = Array.isArray(details) ? [] : details.checked_tests || [];
@@ -865,7 +944,7 @@ function LabReportCard({ order, t }) {
   ));
   return <article className="lab-report-card">
     <div className="lab-report-heading"><b>{order.patient_name}</b><span>{order.hospital} · {order.created_at ? new Date(order.created_at).toLocaleDateString() : ""}</span></div>
-    <p>{t.orderedBy}: {order.ordered_by_doctor}</p>
+    {(order.ordered_by_doctor || order.nurse_name) && <p>{order.ordered_by_doctor ? `${t.orderedBy}: ${order.ordered_by_doctor}` : `${t.nurseName}: ${order.nurse_name}`}</p>}
     <div className="keyword-list">{(completedTests.length ? completedTests : requested).map((test) => <span key={test}>{test}</span>)}</div>
     {order.result_summary && <p className="lab-summary">{order.result_summary}</p>}
     {results.map((item, index) => <div className="lab-result-line" key={`${item.test_name}-${index}`}>
@@ -873,8 +952,147 @@ function LabReportCard({ order, t }) {
       <span>{[item.value, item.unit, item.reference_range && `${t.referenceRange}: ${item.reference_range}`, item.findings].filter(Boolean).join(" · ")}</span>
     </div>)}
     {order.report_image_name && <small>{t.labReportImage}: {order.report_image_name}</small>}
+    {order.nurse_name && <small>{t.nurseName}: {order.nurse_name}</small>}
     {order.completed_at && <small>{new Date(order.completed_at).toLocaleString()}</small>}
+    <DocumentLinks documents={order.documents} t={t} onOpenDocument={onOpenDocument} />
   </article>;
+}
+
+function DocumentLinks({ documents = [], t, onOpenDocument }) {
+  if (!documents.length) return null;
+  return <div className="document-links">
+    {documents.map((document) => <button
+      type="button"
+      className="document-link"
+      key={document.id}
+      onClick={() => onOpenDocument(document)}
+    >
+      <FileText size={14} />
+      {document.doc_type === "prescription" ? t.viewPrescription : t.viewLabReport}
+      <small>{document.filename}</small>
+    </button>)}
+  </div>;
+}
+
+function ClinicalHighlights({ highlights, t }) {
+  if (!highlights) return null;
+  const visit = highlights.most_recent_visit;
+  const referral = highlights.active_referral;
+  const lab = highlights.latest_lab_report;
+  const labDetails = lab?.result_details?.results || [];
+  return <section className="clinical-highlights">
+    <h3>{t.clinicalHighlights}</h3>
+    <div className="highlight-grid">
+      <article className="highlight-card allergy-highlight">
+        <b>{t.allergies} / {t.safety}</b>
+        <p>{highlights.allergies?.length ? highlights.allergies.join(" · ") : t.noAllergies}</p>
+      </article>
+      {referral && <article className="highlight-card referral-highlight">
+        <b>{t.activeReferral}</b>
+        <p>{referral.source_hospital} · {referral.source_doctor}</p>
+        <strong>{referral.hospital} · {referral.department}</strong>
+        <small>{referral.reason}</small>
+      </article>}
+      {visit && <article className="highlight-card visit-highlight">
+        <b>{t.recentVisit}</b>
+        <p>{visit.hospital} · {visit.department}</p>
+        <small>{visit.doctor_name} · {visit.date ? new Date(visit.date).toLocaleString() : ""}</small>
+        {visit.doctor_notes && <blockquote>{visit.doctor_notes}</blockquote>}
+      </article>}
+      <article className="highlight-card medicines-highlight">
+        <b>{t.recentMedicines}</b>
+        {highlights.recent_medicines?.length
+          ? highlights.recent_medicines.map((item, index) => <span key={`${item.name}-${index}`}><strong>{item.name}</strong> · {[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span>)
+          : <p>{t.noPrescription}</p>}
+      </article>
+      {lab && <article className="highlight-card lab-highlight">
+        <b>{t.labs} · {lab.hospital}</b>
+        <p>{lab.tests?.map((item) => typeof item === "string" ? item : item.name).join(" · ")}</p>
+        {lab.result_summary && <strong>{lab.result_summary}</strong>}
+        {labDetails.map((item, index) => <small key={`${item.test_name}-${index}`}>{item.test_name}: {[item.value, item.unit, item.findings].filter(Boolean).join(" · ")}</small>)}
+      </article>}
+    </div>
+  </section>;
+}
+
+function ClinicalHistoryPanel({ history, t, onOpenDocument }) {
+  if (!history) return null;
+  return <section className="clinical-history">
+    <div className="history-heading"><h3>{t.history}</h3><span>{history.patient?.full_name}</span></div>
+    {history.recent_visits?.length ? <div className="history-timeline">
+      {history.recent_visits.map((visit, index) => <article className={`history-visit ${index === 0 ? "latest" : ""}`} key={visit.appointment_id}>
+        <div className="history-visit-heading">
+          <div><b>{visit.hospital}</b><span>{visit.department} · {visit.date ? new Date(visit.date).toLocaleString() : ""}</span></div>
+          {index === 0 && <strong className="latest-badge">{t.latest}</strong>}
+        </div>
+        <p className="history-doctor">{t.visitDoctor}: {visit.doctor_name}</p>
+        <p className="history-symptoms"><b>{t.symptomsCol}:</b> {visit.symptoms}</p>
+        {visit.doctor_notes && <div className="doctor-notes-callout"><b>{t.doctorNotes}</b><p>{visit.doctor_notes}</p></div>}
+        <HistoryMedicines medicines={visit.prescription_medicines} t={t} />
+        {visit.ordered_tests?.length > 0 && <div className="history-detail"><b>{t.orderedTests}</b><div className="keyword-list">{visit.ordered_tests.map((test, testIndex) => <span key={`${test.name}-${testIndex}`}>{test.name}{test.instructions ? ` · ${test.instructions}` : ""}</span>)}</div></div>}
+        {visit.referral && <div className="history-referral"><b>{t.referralBanner}: {visit.referral.hospital} · {visit.referral.department}</b><p>{visit.referral.reason}</p></div>}
+        <DocumentLinks documents={visit.documents} t={t} onOpenDocument={onOpenDocument} />
+      </article>)}
+    </div> : <p className="empty-note">{t.noHistory}</p>}
+    {history.lab_reports?.length > 0 && <section className="history-labs">
+      <h4>{t.doctorLabReports}</h4>
+      <div className="lab-report-list">{history.lab_reports.map((report) => <LabReportCard
+        key={report.lab_order_id}
+        order={{
+          id: report.lab_order_id,
+          patient_name: history.patient?.full_name,
+          hospital: report.hospital,
+          created_at: report.date,
+          completed_at: report.status === "completed" ? report.date : null,
+          status: report.status,
+          tests_requested: report.tests,
+          result_summary: report.result_summary,
+          result_details: report.result_details,
+          nurse_name: report.nurse_name,
+          documents: report.documents,
+        }}
+        t={t}
+        onOpenDocument={onOpenDocument}
+      />)}</div>
+    </section>}
+    {history.documents?.length > 0 && <div className="all-documents">
+      <h4>{t.documents}</h4>
+      <DocumentLinks documents={history.documents} t={t} onOpenDocument={onOpenDocument} />
+    </div>}
+  </section>;
+}
+
+function HistoryMedicines({ medicines = [], t }) {
+  return <div className="history-detail">
+    <b>{t.prescribedMeds}</b>
+    {medicines.length
+      ? <ul className="history-medicines">{medicines.map((item, index) => <li key={`${item.name}-${index}`}>
+        <strong>{item.name}</strong>
+        <span>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span>
+      </li>)}</ul>
+      : <p className="empty-note">{t.noPrescription}</p>}
+  </div>;
+}
+
+function DocumentPreviewModal({ document, t, onClose }) {
+  const isPdf = document.contentType === "application/pdf";
+  return <div className="document-modal-backdrop" role="presentation" onClick={onClose}>
+    <section className="document-modal" role="dialog" aria-modal="true" aria-label={document.filename} onClick={(event) => event.stopPropagation()}>
+      <header className="document-modal-heading">
+        <div><FileText size={18} /><div><b>{document.filename}</b><small>{document.contentType}</small></div></div>
+        <button type="button" className="modal-close" onClick={onClose} aria-label={t.close}><X size={17} /></button>
+      </header>
+      <div className="document-preview-content">
+        {isPdf
+          ? <iframe title={document.filename} src={document.url} />
+          : <img src={document.url} alt={document.filename} />}
+      </div>
+      <footer className="document-modal-actions">
+        <a className="button primary" href={document.url} download={document.filename}><Download size={15} />{t.download}</a>
+        <button type="button" className="button secondary" onClick={onClose}>{t.close}</button>
+      </footer>
+    </section>
+  </div>;
 }
 
 function BriefPanel({ title, values, empty }) {

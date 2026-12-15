@@ -90,4 +90,23 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
         "created_at",
         "completed_at",
     } <= lab_columns
+    document_columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(clinical_documents)")
+    }
+    assert {
+        "patient_phone",
+        "doc_type",
+        "appointment_id",
+        "lab_order_id",
+        "hospital",
+        "uploaded_by_name",
+        "uploaded_by_role",
+        "filename",
+        "content_type",
+        "file_data",
+        "created_at",
+    } <= document_columns
+    assert connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'clinical_documents_patient_phone_idx'"
+    ).fetchone() is not None
     connection.close()

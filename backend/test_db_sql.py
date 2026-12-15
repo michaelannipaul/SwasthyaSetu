@@ -45,6 +45,20 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         "result_details": '{"checked_tests":["CBC"],"results":[]}',
         "completed_by_nurse": "nurse_burdwan",
     }
+    document = {
+        "id": 9,
+        "patient_phone": "9000000000",
+        "doc_type": "prescription",
+        "appointment_id": 7,
+        "lab_order_id": None,
+        "hospital": "Burdwan District Hospital",
+        "uploaded_by_name": "Dr. Example",
+        "uploaded_by_role": "doctor",
+        "filename": "visit.pdf",
+        "content_type": "application/pdf",
+        "file_data": b"%PDF sample",
+        "created_at": "2026-12-15 12:00:00",
+    }
 
     class Cursor:
         def __init__(self, row=None, rows=None):
@@ -64,10 +78,14 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
             assert query.count("%s") == len(params)
             if "INSERT INTO users" in query or "UPDATE appointments" in query:
                 return Cursor({"id": 7})
+            if "INSERT INTO clinical_documents" in query:
+                return Cursor({"id": 9})
             if "INSERT INTO appointments" in query:
                 return Cursor({"id": 7})
             if "INSERT INTO lab_orders" in query or "UPDATE lab_orders" in query:
                 return Cursor({"id": 8})
+            if "FROM clinical_documents" in query:
+                return Cursor(document, [document])
             if "FROM lab_orders" in query:
                 return Cursor(lab_order, [lab_order])
             if "FROM users" in query:
@@ -121,6 +139,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
             "referral_reason": None,
             "doctor_notes": None,
             "completed_by_doctor": "phone_9000000011",
+            "document": document,
             "lab_order": {
                 "appointment_id": 7,
                 "patient_phone": "9000000000",
@@ -139,8 +158,16 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
             "result_summary": "Normal",
             "result_details": '{"checked_tests":["CBC"],"results":[]}',
             "completed_by_nurse": "nurse_burdwan",
+            "document": {
+                **document,
+                "doc_type": "lab_report",
+                "lab_order_id": 8,
+                "uploaded_by_role": "nurse",
+            },
         },
     )["status"] == "completed"
+    assert db.get_clinical_document(9)["file_data"] == b"%PDF sample"
+    assert db.list_clinical_documents(patient_phone="9000000000")[0]["id"] == 9
     assert created_user["id"] == 3
     assert created_appointment["id"] == 7
-    assert len(executed) == 14
+    assert len(executed) == 18

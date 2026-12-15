@@ -332,3 +332,173 @@ def test_pathlab_order_completion_syncs_patient_and_next_doctor_visit(monkeypatc
     )
     assert doctor_reports.status_code == 200
     assert order["id"] in [row["id"] for row in doctor_reports.json()["lab_orders"]]
+
+
+def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeypatch):
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+    nurse_headers = {"Authorization": "Bearer {}".format(_token("nurse_burdwan"))}
+    appointment = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Recurring cough",
+            "extracted_keywords": ["cough"],
+            "triage_summary": "General medicine review.",
+        },
+    ).json()
+    monkeypatch.setattr(
+        main.ai,
+        "extract_prescription",
+        lambda *args: {"medicines": [], "allergies": [], "tests": [], "notes": ""},
+    )
+    monkeypatch.setattr(main, "remember", lambda *args: None)
+    completion = client.post(
+        "/api/appointments/{}/complete".format(appointment["id"]),
+        headers=doctor_headers,
+        data={
+            "consent": "true",
+            "doctor_notes": "Continue medicine and return in one week.",
+            "medicines": '[{"name":"Sample tablet","dose":"10 mg","timing":"nightly","duration":"7 days"}]',
+            "tests_ordered": "true",
+            "ordered_tests": '[{"name":"CBC","instructions":"Morning sample"}]',
+        },
+        files={"file": ("visit-prescription.png", b"sample image", "image/png")},
+    )
+    assert completion.status_code == 200
+    prescription = completion.json()["appointment"]["documents"][0]
+    assert prescription["doc_type"] == "prescription"
+    assert "file_data" not in prescription
+
+    patient_bookings = client.get("/api/appointments", headers=patient_headers).json()["appointments"]
+    stored_appointment = next(item for item in patient_bookings if item["id"] == appointment["id"])
+    assert stored_appointment["documents"][0]["filename"] == "visit-prescription.png"
+
+    nurse_queue = client.get(
+        "/api/lab-orders?hospital=Burdwan%20District%20Hospital&status=pending",
+        headers=nurse_headers,
+    ).json()["lab_orders"]
+    order = next(item for item in nurse_queue if item["appointment_id"] == appointment["id"])
+    assert [item["doc_type"] for item in order["documents"]] == ["prescription"]
+    assert "file_data" not in order["documents"][0]
+
+    lab_completion = client.post(
+        "/api/lab-orders/{}/complete".format(order["id"]),
+        headers=nurse_headers,
+        data={
+            "checked_tests": '["CBC"]',
+            "result_summary": "CBC within expected limits.",
+            "result_details": '[{"test_name":"CBC","value":"Normal","findings":"No abnormality noted"}]',
+        },
+        files={"file": ("cbc-report.pdf", b"%PDF sample", "application/pdf")},
+    )
+    assert lab_completion.status_code == 200
+    lab_document = next(
+        item for item in lab_completion.json()["lab_order"]["documents"]
+        if item["doc_type"] == "lab_report"
+    )
+
+    follow_up = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Follow-up after tests",
+            "extracted_keywords": ["follow-up"],
+            "triage_summary": "Review the latest test results.",
+        },
+    ).json()
+    latest_visit = client.post(
+        "/api/appointments/{}/complete".format(follow_up["id"]),
+        headers=doctor_headers,
+        json={"consent": True, "doctor_notes": "Latest follow-up note."},
+    )
+    assert latest_visit.status_code == 200
+    active_visit = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Current review",
+            "extracted_keywords": ["review"],
+            "triage_summary": "Continue care.",
+        },
+    )
+    assert active_visit.status_code == 201
+
+    for role_headers, document in (
+        (patient_headers, prescription),
+        (patient_headers, lab_document),
+        (doctor_headers, prescription),
+        (doctor_headers, lab_document),
+        (nurse_headers, prescription),
+        (nurse_headers, lab_document),
+    ):
+        fetched = client.get(
+            "/api/documents/{}".format(document["id"]),
+            headers=role_headers,
+        )
+        assert fetched.status_code == 200
+        assert fetched.content in (b"sample image", b"%PDF sample")
+        assert fetched.headers["content-type"] == document["content_type"]
+        assert "inline" in fetched.headers["content-disposition"]
+
+    other_patient = {"Authorization": "Bearer {}".format(_token("anita_roy"))}
+    denied = client.get(
+        "/api/documents/{}".format(prescription["id"]),
+        headers=other_patient,
+    )
+    assert denied.status_code == 403
+
+    monkeypatch.setattr(
+        main,
+        "get_context",
+        lambda _space: [{"text": "Allergies recorded: Latex."}],
+    )
+    history = client.get(
+        "/api/patients/9000000001/history",
+        headers=doctor_headers,
+    )
+    assert history.status_code == 200
+    payload = history.json()
+    assert payload["latest_highlights"]["allergies"] == ["Latex"]
+    assert payload["latest_highlights"]["recent_medicines"][0]["name"] == "Sample tablet"
+    assert payload["latest_highlights"]["latest_lab_report"]["result_summary"] == "CBC within expected limits."
+    assert payload["recent_visits"][0]["appointment_id"] == follow_up["id"]
+    assert payload["recent_visits"][0]["doctor_notes"] == "Latest follow-up note."
+    assert payload["recent_visits"][1]["doctor_notes"] == "Continue medicine and return in one week."
+    assert payload["recent_visits"][1]["prescription_medicines"][0]["name"] == "Sample tablet"
+    assert payload["lab_reports"][0]["nurse_name"] == "Priya Das"
+    assert {item["doc_type"] for item in payload["documents"]} == {"prescription", "lab_report"}
+
+
+def test_clinical_document_upload_rejects_unsafe_type_and_files_over_four_mb():
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+    for filename, body, content_type, expected_status in (
+        ("report.txt", b"not allowed", "text/plain", 415),
+        ("large.pdf", b"x" * (4 * 1024 * 1024 + 1), "application/pdf", 413),
+    ):
+        appointment = client.post(
+            "/api/appointments",
+            headers=patient_headers,
+            json={
+                "hospital": "Burdwan District Hospital",
+                "department": "General Medicine",
+                "symptoms_raw": "Check upload validation",
+                "extracted_keywords": ["review"],
+                "triage_summary": "General medicine review.",
+            },
+        ).json()
+        response = client.post(
+            "/api/appointments/{}/complete".format(appointment["id"]),
+            headers=doctor_headers,
+            data={"consent": "true"},
+            files={"file": (filename, body, content_type)},
+        )
+        assert response.status_code == expected_status
+        assert main.db.get_appointment(appointment["id"])["status"] == "booked"

@@ -3,14 +3,17 @@
 import logging
 import json
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import date as Date
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 load_dotenv(Path(__file__).with_name(".env"))
@@ -59,6 +62,13 @@ HOSPITALS = [
     "Medical College Kolkata",
 ]
 DEPARTMENTS = list(ai.OPD_DEPARTMENTS)
+MAX_CLINICAL_DOCUMENT_BYTES = 4 * 1024 * 1024
+ALLOWED_CLINICAL_DOCUMENT_TYPES = {
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "application/pdf",
+}
 
 
 class LoginRequest(BaseModel):
@@ -298,6 +308,60 @@ def _appointment_response(appointment: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+def _document_response(document: Dict[str, Any]) -> Dict[str, Any]:
+    result = {
+        key: document.get(key)
+        for key in (
+            "id", "doc_type", "filename", "content_type", "hospital",
+            "uploaded_by_name", "uploaded_by_role", "created_at",
+        )
+    }
+    created_at = result.get("created_at")
+    if hasattr(created_at, "isoformat"):
+        result["created_at"] = created_at.isoformat()
+    return result
+
+
+def _iso_value(value: Any) -> str:
+    return value.isoformat() if hasattr(value, "isoformat") else str(value or "")
+
+
+def _appointment_with_documents(appointment: Dict[str, Any]) -> Dict[str, Any]:
+    result = _appointment_response(appointment)
+    documents = db.list_clinical_documents(appointment_id=appointment["id"])
+    result["documents"] = [_document_response(item) for item in documents]
+    return result
+
+
+def _lab_order_with_documents(order: Dict[str, Any]) -> Dict[str, Any]:
+    result = _lab_order_response(order)
+    documents_by_id = {
+        item["id"]: item
+        for item in db.list_clinical_documents(lab_order_id=order["id"])
+    }
+    if order.get("appointment_id") is not None:
+        documents_by_id.update(
+            {
+                item["id"]: item
+                for item in db.list_clinical_documents(
+                    appointment_id=order["appointment_id"]
+                )
+            }
+        )
+    documents = sorted(
+        documents_by_id.values(),
+        key=lambda item: (
+            item.get("created_at").isoformat()
+            if hasattr(item.get("created_at"), "isoformat")
+            else str(item.get("created_at") or ""),
+            item["id"],
+        ),
+        reverse=True,
+    )
+    result["documents"] = [_document_response(item) for item in documents]
+    return result
+
+
 def _lab_order_response(order: Dict[str, Any]) -> Dict[str, Any]:
     result = dict(order)
     for field in ("tests_requested", "result_details"):
@@ -342,6 +406,29 @@ def _parse_form_json(value: Any) -> Any:
 
 def _form_bool(value: Any) -> bool:
     return str(value).strip().lower() in ("true", "1", "on", "yes")
+
+
+async def _read_clinical_upload(upload: Optional[UploadFile]) -> Optional[Dict[str, Any]]:
+    if upload is None:
+        return None
+    content_type = upload.content_type or ""
+    if content_type not in ALLOWED_CLINICAL_DOCUMENT_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail="Upload a JPEG, PNG, WebP image or PDF.",
+        )
+    file_data = await upload.read(MAX_CLINICAL_DOCUMENT_BYTES + 1)
+    if len(file_data) > MAX_CLINICAL_DOCUMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Uploaded document must be 4 MB or smaller.")
+    if not file_data:
+        raise HTTPException(status_code=400, detail="The uploaded document is empty.")
+    raw_filename = (upload.filename or "clinical-document").replace("\\", "/").rsplit("/", 1)[-1]
+    filename = re.sub(r"[^A-Za-z0-9._ -]", "_", raw_filename).strip(" .")[:150]
+    return {
+        "filename": filename or "clinical-document",
+        "content_type": content_type,
+        "file_data": file_data,
+    }
 
 
 def _authorized_doctor_patient(
@@ -545,7 +632,214 @@ def appointments(
         rows = db.list_appointments(hospital=selected_hospital, status="booked")
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
-    return {"appointments": [_appointment_response(row) for row in rows]}
+    return {"appointments": [_appointment_with_documents(row) for row in rows]}
+
+
+@app.get("/api/patients/{patient_phone}/history")
+def patient_history(
+    patient_phone: str,
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    try:
+        normalized_phone = normalize_phone_number(patient_phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    patient = db.get_user_by_phone(normalized_phone)
+    if not patient or patient["role"] != "patient":
+        raise HTTPException(status_code=404, detail="Patient account not found.")
+    if user["role"] == "patient":
+        if user["phone"] != normalized_phone:
+            raise HTTPException(status_code=403, detail="You can only view your own clinical history.")
+    elif user["role"] == "doctor":
+        visits_at_hospital = db.list_appointments(
+            patient_phone=normalized_phone,
+            hospital=user.get("hospital"),
+            status="booked",
+        )
+        if not visits_at_hospital:
+            raise HTTPException(status_code=403, detail="This patient is outside your care.")
+    else:
+        raise HTTPException(status_code=403, detail="This action is not available for your account role.")
+
+    appointments = db.list_appointments(
+        patient_phone=normalized_phone,
+        status="completed",
+    )
+    appointments.sort(
+        key=lambda item: _iso_value(item.get("completed_at") or item.get("created_at")),
+        reverse=True,
+    )
+    lab_orders = db.list_lab_orders(patient_phone=normalized_phone)
+    lab_orders.sort(
+        key=lambda item: _iso_value(item.get("completed_at") or item.get("created_at")),
+        reverse=True,
+    )
+    all_documents = db.list_clinical_documents(patient_phone=normalized_phone)
+    all_documents.sort(
+        key=lambda item: (_iso_value(item.get("created_at")), item["id"]),
+        reverse=True,
+    )
+    documents_by_appointment: Dict[int, List[Dict[str, Any]]] = {}
+    documents_by_lab_order: Dict[int, List[Dict[str, Any]]] = {}
+    for document in all_documents:
+        if document.get("appointment_id") is not None:
+            documents_by_appointment.setdefault(document["appointment_id"], []).append(document)
+        if document.get("lab_order_id") is not None:
+            documents_by_lab_order.setdefault(document["lab_order_id"], []).append(document)
+
+    recent_visits = []
+    for appointment in appointments:
+        response = _appointment_response(appointment)
+        doctor = db.get_user(appointment.get("completed_by_doctor") or "")
+        recent_visits.append(
+            {
+                "appointment_id": appointment["id"],
+                "hospital": appointment["hospital"],
+                "department": appointment["department"],
+                "doctor_name": doctor["full_name"] if doctor else appointment.get("completed_by_doctor"),
+                "date": _iso_value(appointment.get("completed_at") or appointment.get("created_at")),
+                "symptoms": appointment["symptoms_raw"],
+                "doctor_notes": appointment.get("doctor_notes") or "",
+                "prescription_medicines": response["prescription_medicines"],
+                "ordered_tests": response["ordered_tests"],
+                "referral": {
+                    "referred": response["referred"],
+                    "hospital": response.get("referral_hospital"),
+                    "department": response.get("referral_department"),
+                    "reason": response.get("referral_reason"),
+                }
+                if response["referred"]
+                else None,
+                "documents": [
+                    _document_response(item)
+                    for item in documents_by_appointment.get(appointment["id"], [])
+                ],
+            }
+        )
+
+    lab_reports = []
+    for order in lab_orders:
+        response = _lab_order_response(order)
+        linked_documents = {
+            item["id"]: item
+            for item in documents_by_lab_order.get(order["id"], [])
+        }
+        linked_documents.update(
+            {
+                item["id"]: item
+                for item in documents_by_appointment.get(order["appointment_id"], [])
+            }
+        )
+        lab_reports.append(
+            {
+                "lab_order_id": order["id"],
+                "appointment_id": order["appointment_id"],
+                "status": order["status"],
+                "tests": response["tests_requested"],
+                "result_summary": order.get("result_summary") or "",
+                "result_details": response["result_details"],
+                "nurse_name": (
+                    (db.get_user(order["completed_by_nurse"]) or {}).get("full_name")
+                    if order.get("completed_by_nurse")
+                    else None
+                ),
+                "hospital": order["hospital"],
+                "date": _iso_value(order.get("completed_at") or order.get("created_at")),
+                "documents": [
+                    _document_response(item)
+                    for item in sorted(
+                        linked_documents.values(),
+                        key=lambda item: _iso_value(item.get("created_at")),
+                        reverse=True,
+                    )
+                ],
+            }
+        )
+
+    memory_facts: List[Dict[str, Any]] = []
+    try:
+        memory_facts = get_context(patient["geniffy_space_id"])
+    except MemoryServiceError as exc:
+        raise _memory_failure(exc)
+    allergy_values = []
+    for fact in memory_facts:
+        if isinstance(fact, str):
+            fact_text = fact
+        elif isinstance(fact, dict):
+            fact_text = " ".join(
+                str(fact[key])
+                for key in ("text", "content", "fact", "statement", "quote")
+                if fact.get(key)
+            )
+        else:
+            fact_text = str(fact)
+        for pattern in (
+            r"(?:allergies recorded|known allergies recorded|allergies)\s*:\s*([^.\n]+)",
+            r"(?:allergic to|allergy to)\s+([^.\n]+)",
+        ):
+            for match in re.finditer(pattern, fact_text, re.IGNORECASE):
+                value = match.group(1).strip(" ;,")
+                if value and not re.search(r"\b(not provided|none|no known)\b", value, re.I):
+                    allergy_values.extend(part.strip() for part in re.split(r"[,;]", value) if part.strip())
+    allergies = list(dict.fromkeys(allergy_values))
+
+    recent_medicines = []
+    seen_medicines = set()
+    for visit in recent_visits:
+        for medicine in visit["prescription_medicines"]:
+            key = medicine.get("name", "").casefold().strip()
+            if key and key not in seen_medicines:
+                recent_medicines.append(medicine)
+                seen_medicines.add(key)
+            if len(recent_medicines) >= 10:
+                break
+        if len(recent_medicines) >= 10:
+            break
+    latest_visit = recent_visits[0] if recent_visits else None
+    latest_completed_lab = next(
+        (item for item in lab_reports if item["status"] == "completed"),
+        None,
+    )
+    latest_referral = next(
+        (item for item in recent_visits if item["referral"]),
+        None,
+    )
+    highlights = {
+        "allergies": allergies,
+        "active_referral": (
+            {
+                "source_hospital": latest_referral["hospital"],
+                "source_doctor": latest_referral["doctor_name"],
+                **latest_referral["referral"],
+            }
+            if latest_referral
+            else None
+        ),
+        "most_recent_visit": (
+            {
+                "date": latest_visit["date"],
+                "hospital": latest_visit["hospital"],
+                "department": latest_visit["department"],
+                "doctor_name": latest_visit["doctor_name"],
+                "doctor_notes": latest_visit["doctor_notes"],
+            }
+            if latest_visit
+            else None
+        ),
+        "recent_medicines": recent_medicines,
+        "latest_lab_report": latest_completed_lab,
+    }
+    return {
+        "patient": {
+            "phone": normalized_phone,
+            "full_name": patient["full_name"],
+        },
+        "latest_highlights": highlights,
+        "recent_visits": recent_visits,
+        "lab_reports": lab_reports,
+        "documents": [_document_response(item) for item in all_documents],
+        "geniffy_facts": memory_facts,
+    }
 
 
 @app.post("/api/appointments/{appointment_id}/complete")
@@ -611,20 +905,13 @@ async def finish_appointment(
             raise HTTPException(status_code=422, detail="Choose a supported referral hospital.")
         if payload.referral_department not in DEPARTMENTS:
             raise HTTPException(status_code=422, detail="Choose a supported referral department.")
-    if upload:
-        allowed_types = {"image/jpeg", "image/png", "image/webp"}
-        if upload.content_type not in allowed_types:
-            raise HTTPException(status_code=415, detail="Upload a JPEG, PNG or WebP report.")
-        image_bytes = await upload.read(8 * 1024 * 1024 + 1)
-        if len(image_bytes) > 8 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Report image must be 8 MB or smaller.")
-        if not image_bytes:
-            raise HTTPException(status_code=400, detail="The uploaded report is empty.")
+    upload_data = await _read_clinical_upload(upload)
+    if upload_data and upload_data["content_type"] != "application/pdf":
         try:
             extracted = ai.extract_prescription(
                 patient_account["geniffy_space_id"],
-                image_bytes,
-                upload.content_type,
+                upload_data["file_data"],
+                upload_data["content_type"],
             )
         except MemoryServiceError as exc:
             raise _memory_failure(exc)
@@ -739,11 +1026,22 @@ async def finish_appointment(
                 if test.instructions.strip()
             ),
         }
+    if upload_data:
+        completion["document"] = {
+            "patient_phone": appointment.get("patient_phone") or patient_account["phone"],
+            "doc_type": "prescription",
+            "appointment_id": appointment_id,
+            "lab_order_id": None,
+            "hospital": appointment["hospital"],
+            "uploaded_by_name": user["display_name"],
+            "uploaded_by_role": "doctor",
+            **upload_data,
+        }
     completed = db.complete_appointment(appointment_id, completion)
     if not completed:
         raise HTTPException(status_code=409, detail="Appointment is no longer booked.")
     return {
-        "appointment": _appointment_response(completed),
+        "appointment": _appointment_with_documents(completed),
         "status": "completed",
         "message": "Visit facts saved to the patient's Geniffy memory.",
     }
@@ -784,7 +1082,7 @@ def lab_orders(
         rows = db.list_lab_orders(patient_phone=normalized_phone)
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
-    return {"lab_orders": [_lab_order_response(row) for row in rows]}
+    return {"lab_orders": [_lab_order_with_documents(row) for row in rows]}
 
 
 @app.post("/api/lab-orders/{order_id}/complete")
@@ -846,17 +1144,13 @@ async def finish_lab_order(
     patient = db.get_user_by_phone(order["patient_phone"])
     if not patient:
         raise HTTPException(status_code=404, detail="Patient account not found.")
-    if upload:
-        if upload.content_type not in {"image/jpeg", "image/png", "image/webp"}:
-            raise HTTPException(status_code=415, detail="Upload a JPEG, PNG or WebP lab report.")
-        image_bytes = await upload.read(8 * 1024 * 1024 + 1)
-        if len(image_bytes) > 8 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Lab report image must be 8 MB or smaller.")
-        if not image_bytes:
-            raise HTTPException(status_code=400, detail="The uploaded lab report is empty.")
+    upload_data = await _read_clinical_upload(upload)
+    if upload_data and upload_data["content_type"] != "application/pdf":
         try:
             extracted = ai.extract_prescription(
-                patient["geniffy_space_id"], image_bytes, upload.content_type
+                patient["geniffy_space_id"],
+                upload_data["file_data"],
+                upload_data["content_type"],
             )
         except MemoryServiceError as exc:
             raise _memory_failure(exc)
@@ -941,17 +1235,77 @@ async def finish_lab_order(
         {
             "result_summary": summary,
             "result_details": json.dumps(detail_payload, ensure_ascii=False),
-            "report_image_name": upload.filename if upload else None,
+            "report_image_name": upload_data["filename"] if upload_data else None,
             "completed_by_nurse": user["user_id"],
+            **(
+                {
+                    "document": {
+                        "patient_phone": order["patient_phone"],
+                        "doc_type": "lab_report",
+                        "appointment_id": order["appointment_id"],
+                        "lab_order_id": order_id,
+                        "hospital": order["hospital"],
+                        "uploaded_by_name": user["display_name"],
+                        "uploaded_by_role": "nurse",
+                        **upload_data,
+                    }
+                }
+                if upload_data
+                else {}
+            ),
         },
     )
     if not completed:
         raise HTTPException(status_code=409, detail="Lab order is no longer pending.")
     return {
-        "lab_order": _lab_order_response(completed),
+        "lab_order": _lab_order_with_documents(completed),
         "status": "completed",
         "message": "Verified report published to the patient's Geniffy memory.",
     }
+
+
+@app.get("/api/documents/{doc_id}")
+def get_clinical_document(
+    doc_id: int,
+    user: Dict[str, Any] = Depends(current_user),
+) -> Response:
+    document = db.get_clinical_document(doc_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="Clinical document not found.")
+    if user["role"] == "patient":
+        authorized = document["patient_phone"] == user["phone"]
+    elif user["role"] == "doctor":
+        authorized = bool(
+            db.list_appointments(
+                patient_phone=document["patient_phone"],
+                hospital=user.get("hospital"),
+                status="booked",
+            )
+        )
+    elif user["role"] == "nurse":
+        orders = db.list_lab_orders(
+            patient_phone=document["patient_phone"],
+            hospital=user.get("hospital"),
+        )
+        authorized = any(
+            order["id"] == document.get("lab_order_id")
+            or order["appointment_id"] == document.get("appointment_id")
+            for order in orders
+        )
+    else:
+        authorized = False
+    if not authorized:
+        raise HTTPException(status_code=403, detail="You are not authorized to view this document.")
+    filename = document["filename"]
+    disposition = "inline; filename=\"{}\"; filename*=UTF-8''{}".format(
+        filename.replace('"', "_"),
+        quote(filename, safe=""),
+    )
+    return Response(
+        content=bytes(document["file_data"]),
+        media_type=document["content_type"],
+        headers={"Content-Disposition": disposition},
+    )
 
 
 @app.get("/api/hospitals")

@@ -147,6 +147,20 @@ def _initialize_database() -> None:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 completed_at TIMESTAMPTZ
             )""",
+            """CREATE TABLE IF NOT EXISTS clinical_documents (
+                id SERIAL PRIMARY KEY,
+                patient_phone TEXT NOT NULL,
+                doc_type TEXT NOT NULL CHECK (doc_type IN ('prescription', 'lab_report')),
+                appointment_id INTEGER,
+                lab_order_id INTEGER,
+                hospital TEXT NOT NULL,
+                uploaded_by_name TEXT NOT NULL,
+                uploaded_by_role TEXT NOT NULL CHECK (uploaded_by_role IN ('doctor', 'nurse')),
+                filename TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                file_data BYTEA NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
         ]
     else:
         statements = [
@@ -204,6 +218,20 @@ def _initialize_database() -> None:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 completed_at TEXT
             )""",
+            """CREATE TABLE IF NOT EXISTS clinical_documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                patient_phone TEXT NOT NULL,
+                doc_type TEXT NOT NULL CHECK (doc_type IN ('prescription', 'lab_report')),
+                appointment_id INTEGER,
+                lab_order_id INTEGER,
+                hospital TEXT NOT NULL,
+                uploaded_by_name TEXT NOT NULL,
+                uploaded_by_role TEXT NOT NULL CHECK (uploaded_by_role IN ('doctor', 'nurse')),
+                filename TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                file_data BLOB NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""",
         ]
     with _connection() as connection:
         for statement in statements:
@@ -250,6 +278,10 @@ def _initialize_database() -> None:
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS lab_orders_hospital_status_idx ON lab_orders(hospital, status)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS clinical_documents_patient_phone_idx "
+                "ON clinical_documents(patient_phone)"
             )
         else:
             migrations = {
@@ -326,6 +358,10 @@ def _initialize_database() -> None:
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS lab_orders_hospital_status_idx ON lab_orders(hospital, status)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS clinical_documents_patient_phone_idx "
+                "ON clinical_documents(patient_phone)"
             )
 
     _initialized = True
@@ -628,6 +664,8 @@ def complete_appointment(
                 return None
             if completion.get("lab_order"):
                 _insert_lab_order(connection, completion["lab_order"])
+            if completion.get("document"):
+                _insert_clinical_document(connection, completion["document"])
             return _row_dict(
                 connection.execute(
                     "SELECT * FROM appointments WHERE id = %s", (row["id"],)
@@ -644,6 +682,8 @@ def complete_appointment(
         )
         if cursor.rowcount and completion.get("lab_order"):
             _insert_lab_order(connection, completion["lab_order"])
+        if cursor.rowcount and completion.get("document"):
+            _insert_clinical_document(connection, completion["document"])
         return _row_dict(
             connection.execute(
                 "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
@@ -683,6 +723,39 @@ def _insert_lab_order(connection: Any, values: Dict[str, Any]) -> int:
             values["tests_requested"],
             values.get("instructions", ""),
         ),
+    )
+    return cursor.lastrowid
+
+
+def _insert_clinical_document(connection: Any, values: Dict[str, Any]) -> int:
+    columns = (
+        "patient_phone",
+        "doc_type",
+        "appointment_id",
+        "lab_order_id",
+        "hospital",
+        "uploaded_by_name",
+        "uploaded_by_role",
+        "filename",
+        "content_type",
+        "file_data",
+    )
+    params = tuple(values.get(column) for column in columns)
+    if DATABASE_URL:
+        cursor = connection.execute(
+            """INSERT INTO clinical_documents
+               (patient_phone, doc_type, appointment_id, lab_order_id, hospital,
+                uploaded_by_name, uploaded_by_role, filename, content_type, file_data)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            params,
+        )
+        return cursor.fetchone()["id"]
+    cursor = connection.execute(
+        """INSERT INTO clinical_documents
+           (patient_phone, doc_type, appointment_id, lab_order_id, hospital,
+            uploaded_by_name, uploaded_by_role, filename, content_type, file_data)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        params,
     )
     return cursor.lastrowid
 
@@ -738,6 +811,8 @@ def complete_lab_order(
             row = cursor.fetchone()
             if row is None:
                 return None
+            if completion.get("document"):
+                _insert_clinical_document(connection, completion["document"])
             return _row_dict(
                 connection.execute(
                     "SELECT * FROM lab_orders WHERE id = %s", (row["id"],)
@@ -752,8 +827,42 @@ def complete_lab_order(
         )
         if not cursor.rowcount:
             return None
+        if completion.get("document"):
+            _insert_clinical_document(connection, completion["document"])
         return _row_dict(
             connection.execute(
                 "SELECT * FROM lab_orders WHERE id = ?", (order_id,)
             ).fetchone()
         )
+
+
+def get_clinical_document(document_id: int) -> Optional[Dict[str, Any]]:
+    return fetch_one(
+        "SELECT * FROM clinical_documents WHERE id = ?", (document_id,)
+    )
+
+
+def list_clinical_documents(
+    patient_phone: Optional[str] = None,
+    appointment_id: Optional[int] = None,
+    lab_order_id: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    conditions = []
+    params: List[Any] = []
+    if patient_phone:
+        conditions.append("patient_phone = ?")
+        params.append(patient_phone)
+    if appointment_id is not None:
+        conditions.append("appointment_id = ?")
+        params.append(appointment_id)
+    if lab_order_id is not None:
+        conditions.append("lab_order_id = ?")
+        params.append(lab_order_id)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    return fetch_all(
+        """SELECT id, patient_phone, doc_type, appointment_id, lab_order_id,
+                  hospital, uploaded_by_name, uploaded_by_role, filename,
+                  content_type, created_at
+           FROM clinical_documents{} ORDER BY created_at DESC, id DESC""".format(where),
+        tuple(params),
+    )

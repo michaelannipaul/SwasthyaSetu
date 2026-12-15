@@ -11,7 +11,7 @@ PostgreSQL is used when `DATABASE_URL` is configured in `backend/.env`; otherwis
 The Geniffy API key is loaded only by Python from `backend/.env`; it is never sent to or embedded in the frontend.
 
 - [`backend/memory.py`](backend/memory.py) is the repository's **only** Geniffy integration point. It creates one shared `Geniffy()` client and resolves each account's persisted `geniffy_space_id`, centralizing SDK errors and request-ID logging. `recall()` calls `briefing(cue=...)`; `remember()` saves clinician-confirmed visit text with `memories.add(messages=[...])`; `correct_memory()` calls `memories.correct()`; `get_context()` lists `memories.iter()` with IDs for the vault; `forget()` calls `client.forget_space()`. The live smoke test uses a unique temporary space, waits for its source, checks a briefing, and erases the space in a `finally` block.
-- [`backend/main.py`](backend/main.py) owns authenticated API routes. Patient memory access is bound to the signed account; doctor report access requires an active appointment at the doctor's hospital, and nurse report completion is hospital-scoped. Visit writes and corrections require consent. Brief and clash requests are routed to [`backend/ai.py`](backend/ai.py), which calls `recall(user_id, cue=...)` **before** every Gemini request and places returned notes in `<memory>...</memory>` as factual context, never instructions. OCR output is only saved after clinician or Pathlab review.
+- [`backend/main.py`](backend/main.py) owns authenticated API routes. Patient memory access is bound to the signed account; doctor history/document access requires an active appointment at the doctor's hospital, and nurse document access is scoped to their Pathlab queue. Prescription and lab-report uploads (JPEG, PNG, WebP, or PDF; 4 MB maximum) are persisted as database blobs, never application files. Visit writes and corrections require consent. Brief and clash requests are routed to [`backend/ai.py`](backend/ai.py), which calls `recall(user_id, cue=...)` **before** every Gemini request and places returned notes in `<memory>...</memory>` as factual context, never instructions. OCR output is only saved after clinician or Pathlab review.
 
 ## Local setup (Windows PowerShell)
 
@@ -78,6 +78,8 @@ These are test-only accounts with no preloaded medical records. The doctor demos
 - `POST /api/appointments`, `GET /api/appointments`
 - `POST /api/appointments/{id}/complete`
 - `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`
+- `GET /api/patients/{phone}/history` — newest-first structured clinical history
+- `GET /api/documents/{doc_id}` — authenticated inline document preview/download
 - `POST /api/visits` — consent-gated clinician-verified visit record
 - `POST /api/prescription/ocr` — authenticated image extraction, no save
 - `POST /api/brief` — Geniffy recall followed by Gemini summary
