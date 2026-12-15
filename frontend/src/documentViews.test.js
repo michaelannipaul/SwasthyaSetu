@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import parser from "@babel/parser";
+import babelTraverse from "@babel/traverse";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const sourcePath = fileURLToPath(new URL("./App.jsx", import.meta.url));
+const source = await readFile(sourcePath, "utf8");
+const traverse = babelTraverse.default || babelTraverse;
+
+test("App document handler and role views have valid bindings", () => {
+  const ast = parser.parse(source, { sourceType: "module", plugins: ["jsx"] });
+  const browserGlobals = new Set([
+    "Array", "Boolean", "Date", "Error", "FormData", "JSON", "Promise", "String",
+    "URL", "URLSearchParams", "clearTimeout", "encodeURIComponent", "fetch",
+    "sessionStorage", "setTimeout", "undefined", "window",
+  ]);
+  const unresolved = [];
+  const missingComponents = [];
+  const wiredViews = new Set();
+  let appPath;
+
+  traverse(ast, {
+    Program(path) {
+      for (const name of Object.keys(path.scope.globals)) {
+        if (!browserGlobals.has(name)) unresolved.push(name);
+      }
+    },
+    FunctionDeclaration(path) {
+      if (path.node.id?.name === "App") appPath = path;
+    },
+    JSXOpeningElement(path) {
+      const { name } = path.node;
+      if (name.type === "JSXIdentifier" && /^[A-Z]/.test(name.name)
+        && !path.scope.getBinding(name.name)) {
+        missingComponents.push(name.name);
+      }
+      const componentName = name.type === "JSXIdentifier" ? name.name : "";
+      const hasDocumentHandler = path.node.attributes.some((attribute) => (
+        attribute.type === "JSXAttribute"
+        && attribute.name.name === "onOpenDocument"
+        && attribute.value?.expression?.name === "openDocument"
+      ));
+      if (hasDocumentHandler) wiredViews.add(componentName);
+    },
+  });
+
+  assert.deepEqual(unresolved, [], `Unexpected unbound identifiers: ${unresolved.join(", ")}`);
+  assert.deepEqual(missingComponents, [], `Unbound JSX components: ${missingComponents.join(", ")}`);
+  assert.ok(appPath, "App function should be present");
+  const openDocumentBinding = appPath.scope.getBinding("openDocument");
+  assert.ok(openDocumentBinding, "openDocument must be bound in App's render scope");
+  assert.equal(openDocumentBinding.path.findParent((path) => path.isFunction()), appPath);
+  for (const view of [
+    "AppointmentCard", "LabReportCard", "DocumentLinks",
+    "LabReportsPanel", "ClinicalHistoryPanel",
+  ]) {
+    assert.ok(wiredViews.has(view), `${view} must receive onOpenDocument`);
+  }
+});
+
+test("Patient, Nurse/Pathlab, and Doctor document views render their actions", async () => {
+  const vite = await createServer({
+    configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+  try {
+    const {
+      AppointmentCard,
+      ClinicalHistoryPanel,
+      DocumentLinks,
+      LabReportCard,
+    } = await vite.ssrLoadModule("/src/App.jsx");
+    const t = {
+      completed: "Completed",
+      upcoming: "Booked",
+      symptomsCol: "Symptoms",
+      prescriptionCard: "Prescription",
+      prescribedMeds: "Medicines",
+      noPrescription: "None recorded",
+      viewPrescription: "View prescription",
+      viewLabReport: "View lab report",
+      orderedBy: "Ordered by",
+      referenceRange: "Reference range",
+      history: "Visit history",
+      latest: "Latest",
+      visitDoctor: "Doctor",
+      doctorNotes: "Doctor notes",
+      noHistory: "No visits",
+      doctorLabReports: "Lab reports",
+      nurseName: "Pathlab staff",
+      documents: "Documents",
+      noTests: "No tests",
+    };
+    const prescription = {
+      id: 11,
+      doc_type: "prescription",
+      filename: "visit.pdf",
+      content_type: "application/pdf",
+    };
+    const labReport = {
+      id: 12,
+      doc_type: "lab_report",
+      filename: "cbc.png",
+      content_type: "image/png",
+    };
+    const openDocument = () => {};
+    const render = (element) => renderToStaticMarkup(element);
+
+    const patientBooking = render(React.createElement(AppointmentCard, {
+      appointment: {
+        id: 2,
+        status: "completed",
+        hospital: "Burdwan District Hospital",
+        department: "General Medicine",
+        created_at: "2026-12-15T10:00:00",
+        symptoms_raw: "Cough",
+        extracted_keywords: [],
+        prescription_medicines: [],
+        ordered_tests: [],
+        documents: [prescription],
+      },
+      t,
+      onBookReferred: () => {},
+      onOpenDocument: openDocument,
+      busy: "",
+      labOrders: [],
+    }));
+    assert.match(patientBooking, /View prescription/);
+
+    const patientLabReport = render(React.createElement(LabReportCard, {
+      order: {
+        id: 4,
+        patient_name: "Patient",
+        hospital: "Burdwan District Hospital",
+        created_at: "2026-12-15T10:00:00",
+        tests_requested: ["CBC"],
+        result_details: { checked_tests: ["CBC"], results: [] },
+        documents: [labReport],
+      },
+      t,
+      onOpenDocument: openDocument,
+    }));
+    assert.match(patientLabReport, /View lab report/);
+
+    const nurseQueue = render(React.createElement(DocumentLinks, {
+      documents: [prescription, labReport],
+      t,
+      onOpenDocument: openDocument,
+    }));
+    assert.match(nurseQueue, /View prescription/);
+    assert.match(nurseQueue, /View lab report/);
+
+    const doctorHistory = render(React.createElement(ClinicalHistoryPanel, {
+      history: {
+        patient: { full_name: "Patient" },
+        recent_visits: [{
+          appointment_id: 2,
+          hospital: "Burdwan District Hospital",
+          department: "General Medicine",
+          doctor_name: "Dr. Sen",
+          date: "2026-12-15T10:00:00",
+          symptoms: "Cough",
+          doctor_notes: "Follow up next week.",
+          prescription_medicines: [],
+          ordered_tests: [],
+          referral: null,
+          documents: [prescription],
+        }],
+        lab_reports: [],
+        documents: [prescription, labReport],
+      },
+      t,
+      onOpenDocument: openDocument,
+    }));
+    assert.match(doctorHistory, /View prescription/);
+    assert.match(doctorHistory, /View lab report/);
+  } finally {
+    await vite.close();
+  }
+});

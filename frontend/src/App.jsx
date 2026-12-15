@@ -432,39 +432,39 @@ export default function App() {
     } finally {
       setBusy("");
     }
+  }
 
-    async function openDocument(document) {
-      setBusy("document");
-      try {
-        const response = await fetch(`${API}/api/documents/${document.id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(apiError(data));
-        }
-        const blob = await response.blob();
-        setDocumentPreview({
-          url: URL.createObjectURL(blob),
-          filename: document.filename,
-          contentType: document.content_type || blob.type,
-        });
-      } catch (error) {
-        setToast(error.message || t.error);
-      } finally {
-        setBusy("");
+  async function openDocument(document) {
+    setBusy("document");
+    try {
+      const response = await fetch(`${API}/api/documents/${document.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(apiError(data));
       }
+      const blob = await response.blob();
+      setDocumentPreview({
+        url: URL.createObjectURL(blob),
+        filename: document.filename,
+        contentType: document.content_type || blob.type,
+      });
+    } catch (error) {
+      setToast(error.message || t.error);
+    } finally {
+      setBusy("");
     }
+  }
 
-    function chooseUpload(event, setFile) {
-      const file = event.target.files?.[0] || null;
-      if (file && file.size > 4 * 1024 * 1024) {
-        event.target.value = "";
-        setToast(t.fileTooLarge);
-        return;
-      }
-      setFile(file);
+  function chooseUpload(event, setFile) {
+    const file = event.target.files?.[0] || null;
+    if (file && file.size > 4 * 1024 * 1024) {
+      event.target.value = "";
+      setToast(t.fileTooLarge);
+      return;
     }
+    setFile(file);
   }
 
   async function checkAndAdd(kind, value) {
@@ -889,7 +889,7 @@ function SectionTitle({ icon, title }) {
   return <div className="section-head"><div className="head-icon teal">{icon}</div><div><h2>{title}</h2></div></div>;
 }
 
-function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, busy, labOrders }) {
+export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
   const labOrder = labOrders.find((order) => order.appointment_id === appointment.id);
@@ -935,7 +935,7 @@ function LabReportsPanel({ reports, t, onOpenDocument }) {
   </section>;
 }
 
-function LabReportCard({ order, t, onOpenDocument }) {
+export function LabReportCard({ order, t, onOpenDocument }) {
   const details = order.result_details || {};
   const results = Array.isArray(details) ? details : details.results || [];
   const completedTests = Array.isArray(details) ? [] : details.checked_tests || [];
@@ -958,7 +958,7 @@ function LabReportCard({ order, t, onOpenDocument }) {
   </article>;
 }
 
-function DocumentLinks({ documents = [], t, onOpenDocument }) {
+export function DocumentLinks({ documents = [], t, onOpenDocument }) {
   if (!documents.length) return null;
   return <div className="document-links">
     {documents.map((document) => <button
@@ -1015,7 +1015,7 @@ function ClinicalHighlights({ highlights, t }) {
   </section>;
 }
 
-function ClinicalHistoryPanel({ history, t, onOpenDocument }) {
+export function ClinicalHistoryPanel({ history, t, onOpenDocument }) {
   if (!history) return null;
   return <section className="clinical-history">
     <div className="history-heading"><h3>{t.history}</h3><span>{history.patient?.full_name}</span></div>
