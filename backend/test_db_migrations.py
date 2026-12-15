@@ -57,6 +57,7 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
         "referral_hospital",
         "referral_department",
         "referral_reason",
+        "diagnosis",
         "doctor_notes",
         "completed_by_doctor",
         "completed_at",

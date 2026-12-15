@@ -16,7 +16,7 @@ test("App document handler and role views have valid bindings", () => {
   const ast = parser.parse(source, { sourceType: "module", plugins: ["jsx"] });
   const browserGlobals = new Set([
     "AbortController", "Array", "Boolean", "Date", "document", "Error", "File",
-    "FormData", "JSON", "Math", "Promise", "String",
+    "FormData", "JSON", "Math", "Number", "Object", "Promise", "Set", "String",
     "URL", "URLSearchParams", "clearTimeout", "encodeURIComponent", "fetch",
     "createImageBitmap", "sessionStorage", "setTimeout", "undefined", "window",
   ]);
@@ -77,6 +77,7 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       ClinicalHistoryPanel,
       DocumentLinks,
       LabReportCard,
+      RoleTabs,
     } = await vite.ssrLoadModule("/src/App.jsx");
     const t = {
       completed: "Completed",
@@ -187,6 +188,31 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
     }));
     assert.match(doctorHistory, /visit\.pdf/);
     assert.match(doctorHistory, /cbc\.png/);
+
+    const roleTabLabels = {
+      tabBooking: "Book OPD",
+      tabVisits: "My visits",
+      tabReports: "Lab reports",
+      tabMemory: "Memory vault",
+      tabQueue: "OPD queue",
+      tabHistory: "Patient history",
+      tabCare: "Continue care",
+      tabPathlab: "Pathlab queue",
+      tabResult: "Enter results",
+    };
+    for (const [role, labels] of [
+      ["patient", ["Book OPD", "My visits", "Lab reports", "Memory vault"]],
+      ["doctor", ["OPD queue", "Patient history", "Continue care"]],
+      ["nurse", ["Pathlab queue", "Enter results"]],
+    ]) {
+      const markup = render(React.createElement(RoleTabs, {
+        role,
+        active: labels[0],
+        onChange: () => {},
+        t: roleTabLabels,
+      }));
+      for (const label of labels) assert.ok(markup.includes(label), `${role} tab missing: ${label}`);
+    }
   } finally {
     await vite.close();
   }

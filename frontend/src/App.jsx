@@ -85,6 +85,24 @@ const TEXT = {
     labPublished: "Pathlab report saved and memory sync queued.",
     labSynced: "Report saved & synced to Geniffy",
     labQueued: "Report saved to profile (syncing memory in background)",
+    diagnosis: "Clinician-recorded diagnosis",
+    unsupportedFile: "Use JPEG, PNG, WebP, or PDF files only.",
+    suggestMedicine: "Search medicine or brand",
+    suggestTest: "Search diagnostic test",
+    suggestDisease: "Search diagnosis",
+    selectSuggestion: "Choose a catalog match or keep your own text.",
+    medicineDefaults: "Reference defaults are suggestions only. Confirm and edit every prescription.",
+    catalogReference: "Illustrative reference range — verify against this laboratory's method and patient context.",
+    labPanel: "Panel parameters", labSingle: "Single numeric test",
+    labQualitative: "Qualitative result", labImaging: "Imaging report",
+    parameter: "Parameter", flag: "Flag", low: "Low", high: "High",
+    normal: "Within range", abnormal: "Review result", info: "Informational",
+    labValues: "Structured results", impression: "Impression",
+    recommendation: "Recommendation", enterFindings: "Enter verified findings",
+    tabBooking: "Book OPD", tabVisits: "My visits", tabReports: "Lab reports",
+    tabMemory: "Memory vault", tabQueue: "OPD queue", tabHistory: "Patient history",
+    tabCare: "Continue care", tabPathlab: "Pathlab queue", tabResult: "Enter results",
+    diagnosisRecorded: "Recorded diagnosis",
     pendingAtLab: "Pending at Pathlab", reportReady: "Report ready",
     doctorLabReports: "Completed Pathlab reports", noDoctorLabReports: "No Pathlab reports for this patient.",
     selectAllTests: "Confirm every ordered test is completed before publishing.",
@@ -164,6 +182,24 @@ const TEXT = {
     labPublished: "প্যাথল্যাব রিপোর্ট সংরক্ষিত এবং মেমরি সিঙ্ক কিউ হয়েছে।",
     labSynced: "রিপোর্ট সংরক্ষিত এবং Geniffy-তে সিঙ্ক হয়েছে",
     labQueued: "প্রোফাইলে রিপোর্ট সংরক্ষিত (মেমরি ব্যাকগ্রাউন্ডে সিঙ্ক হচ্ছে)",
+    diagnosis: "চিকিৎসকের নথিভুক্ত রোগ নির্ণয়",
+    unsupportedFile: "শুধু JPEG, PNG, WebP অথবা PDF ফাইল ব্যবহার করুন।",
+    suggestMedicine: "ওষুধ বা ব্র্যান্ড খুঁজুন",
+    suggestTest: "ডায়াগনস্টিক পরীক্ষা খুঁজুন",
+    suggestDisease: "রোগ নির্ণয় খুঁজুন",
+    selectSuggestion: "ক্যাটালগ থেকে বাছুন অথবা নিজের লেখা রাখুন।",
+    medicineDefaults: "রেফারেন্স ডিফল্ট কেবল পরামর্শ। প্রেসক্রিপশনের প্রতিটি তথ্য যাচাই ও সম্পাদনা করুন।",
+    catalogReference: "উদাহরণস্বরূপ রেফারেন্স সীমা—ল্যাব পদ্ধতি ও রোগীর প্রেক্ষাপটে যাচাই করুন।",
+    labPanel: "প্যানেল পরিমাপ", labSingle: "একক সংখ্যাসূচক পরীক্ষা",
+    labQualitative: "গুণগত ফল", labImaging: "ইমেজিং রিপোর্ট",
+    parameter: "পরিমাপ", flag: "চিহ্ন", low: "কম", high: "বেশি",
+    normal: "সীমার মধ্যে", abnormal: "ফল পর্যালোচনা করুন", info: "তথ্য",
+    labValues: "গঠিত ফলাফল", impression: "ইমপ্রেশন",
+    recommendation: "সুপারিশ", enterFindings: "যাচাইকৃত পর্যবেক্ষণ লিখুন",
+    tabBooking: "OPD বুক", tabVisits: "আমার ভিজিট", tabReports: "ল্যাব রিপোর্ট",
+    tabMemory: "মেমরি ভল্ট", tabQueue: "OPD সারি", tabHistory: "রোগীর ইতিহাস",
+    tabCare: "চিকিৎসা চালিয়ে যান", tabPathlab: "প্যাথল্যাব সারি", tabResult: "ফল লিখুন",
+    diagnosisRecorded: "নথিভুক্ত রোগ নির্ণয়",
     pendingAtLab: "প্যাথল্যাবে অপেক্ষমাণ", reportReady: "রিপোর্ট প্রস্তুত",
     doctorLabReports: "সম্পন্ন প্যাথল্যাব রিপোর্ট", noDoctorLabReports: "এই রোগীর কোনো প্যাথল্যাব রিপোর্ট নেই।",
     selectAllTests: "প্রকাশের আগে প্রতিটি অনুরোধ করা পরীক্ষা সম্পন্ন হয়েছে নিশ্চিত করুন।",
@@ -227,6 +263,9 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [language, setLanguage] = useState("en");
   const [authMode, setAuthMode] = useState("signin");
+  const [patientTab, setPatientTab] = useState("booking");
+  const [doctorTab, setDoctorTab] = useState("queue");
+  const [nurseTab, setNurseTab] = useState("queue");
   const [form, setForm] = useState({
     phone: "9000000001", password: "demo123", full_name: "",
     role: "patient", hospital: HOSPITALS[0], department: DEPARTMENTS[0],
@@ -250,12 +289,14 @@ export default function App() {
   const [selectedLabOrder, setSelectedLabOrder] = useState(null);
   const [checkedLabTests, setCheckedLabTests] = useState([]);
   const [labResultDetails, setLabResultDetails] = useState([]);
+  const [labTemplates, setLabTemplates] = useState({});
   const [labSummary, setLabSummary] = useState("");
   const [labReport, setLabReport] = useState([]);
   const [queueFilter, setQueueFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [brief, setBrief] = useState(null);
   const [visitNotes, setVisitNotes] = useState("");
+  const [diagnosis, setDiagnosis] = useState("");
   const [medicines, setMedicines] = useState([]);
   const [medicineDraft, setMedicineDraft] = useState({ name: "", dose: "", timing: "", duration: "" });
   const [orderedTests, setOrderedTests] = useState([]);
@@ -457,10 +498,12 @@ export default function App() {
 
   async function openPatient(appointment) {
     setSelected(appointment);
+    setDoctorTab("history");
     setBrief(null);
     setPatientHistory(null);
     setDoctorPatientLabOrders([]);
     setVisitNotes("");
+    setDiagnosis("");
     setMedicines([]);
     setMedicineDraft({ name: "", dose: "", timing: "", duration: "" });
     setOrderedTests([]);
@@ -522,6 +565,12 @@ export default function App() {
 
   function chooseUploads(event, currentFiles, setFiles) {
     const selectedFiles = Array.from(event.target.files || []);
+    const supportedTypes = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+    if (selectedFiles.some((file) => !supportedTypes.has(file.type))) {
+      event.target.value = "";
+      setToast(t.unsupportedFile);
+      return;
+    }
     const files = [
       ...currentFiles,
       ...selectedFiles.filter((file) => !currentFiles.some((existing) => (
@@ -562,6 +611,23 @@ export default function App() {
     } finally {
       setBusy("");
     }
+  }
+
+  function chooseMedicine(item) {
+    setMedicineDraft({
+      name: item.name,
+      dose: item.default_dose || "",
+      timing: item.default_timing || "",
+      duration: item.default_duration || "",
+    });
+  }
+
+  function chooseTest(item) {
+    setTestDraft({ ...testDraft, name: item.name });
+  }
+
+  function chooseDiagnosis(item) {
+    setDiagnosis(`${item.name} (${item.icd10})`);
   }
 
   function addCheckedItem(kind, value) {
@@ -618,6 +684,7 @@ export default function App() {
       const body = new FormData();
       body.append("consent", "true");
       body.append("doctor_notes", visitNotes);
+      body.append("diagnosis", diagnosis);
       body.append("medicines", JSON.stringify(medicines));
       body.append("tests_ordered", String(testsOrdered));
       body.append("ordered_tests", JSON.stringify(orderedTests));
@@ -635,6 +702,7 @@ export default function App() {
       setSelected(null);
       setBrief(null);
       setVisitNotes("");
+      setDiagnosis("");
       setMedicines([]);
       setOrderedTests([]);
       setTestsOrdered(false);
@@ -668,26 +736,74 @@ export default function App() {
     }
   }
 
-  function openLabOrder(order) {
+  async function openLabOrder(order) {
     setSelectedLabOrder(order);
     setCheckedLabTests([]);
     setLabResultDetails([]);
+    setNurseTab(order.status === "completed" ? "queue" : "result");
     setLabSummary("");
     setLabReport([]);
+    if (order.status === "pending") {
+      const requestedTests = (order.tests_requested || []).map((item) => (
+        typeof item === "string" ? item : item.name
+      ));
+      const templateEntries = await Promise.all(requestedTests.map(async (name) => {
+        try {
+          const result = await request(`/api/reference/test-template?name=${encodeURIComponent(name)}`);
+          return [name, result.template];
+        } catch {
+          return [name, { report_type: "panel", parameters: [] }];
+        }
+      }));
+      setLabTemplates(Object.fromEntries(templateEntries));
+    }
   }
 
   function toggleLabTest(name, checked) {
     setCheckedLabTests((current) => checked
       ? [...current, name]
       : current.filter((test) => test !== name));
+    const template = labTemplates[name] || { report_type: "panel", parameters: [] };
     setLabResultDetails((current) => checked
-      ? [...current, { test_name: name, value: "", unit: "", reference_range: "", findings: "" }]
+      ? [...current, {
+        test_name: name,
+        report_type: template.report_type,
+        parameters: (template.parameters || []).map((parameter) => ({
+          name: parameter.name,
+          value: "",
+          unit: parameter.unit || "",
+          reference_range: parameter.reference_range || "",
+          low: parameter.low,
+          high: parameter.high,
+        })),
+        findings: "",
+        impression: "",
+        recommendation: "",
+        value: "",
+        unit: "",
+        reference_range: "",
+      }]
       : current.filter((item) => item.test_name !== name));
   }
 
   function changeLabResult(testName, field, value) {
     setLabResultDetails((current) => current.map((item) => (
       item.test_name === testName ? { ...item, [field]: value } : item
+    )));
+  }
+
+  function changeLabParameter(testName, parameterName, field, value) {
+    setLabResultDetails((current) => current.map((item) => (
+      item.test_name !== testName
+        ? item
+        : {
+          ...item,
+          parameters: item.parameters.map((parameter) => (
+            parameter.name === parameterName
+              ? { ...parameter, [field]: value }
+              : parameter
+          )),
+        }
     )));
   }
 
@@ -701,7 +817,11 @@ export default function App() {
       return setToast(t.selectAllTests);
     }
     const hasDetails = labResultDetails.some((item) => (
-      item.value.trim() || item.findings.trim()
+      item.value?.trim()
+      || item.findings?.trim()
+      || item.impression?.trim()
+      || item.recommendation?.trim()
+      || item.parameters?.some((parameter) => parameter.value?.trim())
     ));
     if (!labSummary.trim() && !hasDetails && !labReport.length) {
       return setToast(t.invalid);
@@ -794,9 +914,15 @@ export default function App() {
       </header>
       <main className="workspace">
         <div className="page-heading"><div><p className="eyebrow">{t.tagline}</p><h1>{t.title}</h1><p>{t.intro}</p></div><div className="privacy-chip"><ShieldCheck size={17} /><span>{profile.role.toUpperCase()}<br /><b>{profile.user_id}</b></span></div></div>
+        <RoleTabs
+          role={profile.role}
+          active={isPatient ? patientTab : isNurse ? nurseTab : doctorTab}
+          onChange={isPatient ? setPatientTab : isNurse ? setNurseTab : setDoctorTab}
+          t={t}
+        />
         {isPatient ? (
           <div className="patient-layout">
-            <section className="content-card">
+            {patientTab === "booking" && <section className="content-card">
               <SectionTitle icon={<Activity size={20} />} title={t.triageTitle} />
               <form className="triage-form" onSubmit={findDepartment}>
                 <label className="field">{t.symptoms}<textarea rows="4" placeholder={t.symptomHint} value={symptoms} onChange={(event) => setSymptoms(event.target.value)} required /></label>
@@ -808,26 +934,26 @@ export default function App() {
                 <p><b>{t.reason}:</b> {triage.reason}</p><p className="disclaimer">{triage.disclaimer || t.disclaimer}</p>
                 <div className="book-row"><label className="field">{t.hospital}<select value={hospital} onChange={(event) => setHospital(event.target.value)}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label><button className="button primary" onClick={bookOPD} disabled={busy === "book"}>{busy === "book" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.book}</button></div>
               </div>}
-            </section>
-            <section className="content-card">
+            </section>}
+            {patientTab === "visits" && <section className="content-card">
               <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
               {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div> : <EmptyState text={t.noBookings} />}
-            </section>
-            <section className="content-card">
+            </section>}
+            {patientTab === "reports" && <section className="content-card">
               <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
               {patientLabOrders.filter((order) => order.status === "completed").length
                 ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} />)}</div>
                 : <EmptyState text={t.noLabReports} />}
-            </section>
-            <section className="content-card memory-card">
+            </section>}
+            {patientTab === "memory" && <section className="content-card memory-card">
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
               {memories.length ? <div className="memory-list">{memories.map((item, index) => <article className="memory-row" key={item.id ?? index}><div className="memory-dot"><Activity size={15} /></div><div className="memory-body"><p>{item.text || item.content || item.fact || item.statement || JSON.stringify(item)}</p><div className="memory-meta">{item.date && <span>{item.date}</span>}{item.status && <span>{item.status}</span>}</div></div></article>)}</div> : <EmptyState text={memories.length === 0 ? t.noMemories : t.loading} />}
               <div className="forget-zone"><div><b>{t.forget}</b><span>{t.forgetConfirm}</span></div><button className="button danger-outline" onClick={forgetMemory} disabled={busy === "forget"}><Trash2 size={15} />{t.forget}</button></div>
-            </section>
+            </section>}
           </div>
         ) : isNurse ? (
           <div className="lab-workspace">
-            <section className="content-card lab-queue-card">
+            {nurseTab === "queue" && <section className="content-card lab-queue-card">
               <div className="section-head">
                 <div className="head-icon blue"><Activity size={20} /></div>
                 <div><h2>{t.labQueue}</h2><p>{profile.hospital}</p></div>
@@ -848,8 +974,8 @@ export default function App() {
                   {order.hospital === profile.hospital && <DocumentLinks documents={order.documents} t={t} onOpenDocument={openDocument} />}
                 </article>;
               })}</div> : <EmptyState text={nurseStatus === "pending" ? t.noQueue : t.noLabReports} />}
-            </section>
-            <section className="content-card">
+            </section>}
+            {(nurseTab === "result" || (selectedLabOrder?.status === "completed" && nurseTab === "queue")) && <section className="content-card">
               {!selectedLabOrder ? <EmptyState text={t.selectLabOrder} /> : selectedLabOrder.status === "completed" ? <LabReportCard order={selectedLabOrder} t={t} onOpenDocument={openDocument} /> : <>
                 <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.completeLab}</h2><p>{selectedLabOrder.patient_name} · {selectedLabOrder.hospital}</p></div></div>
                 <p className="lab-patient-phone">{t.patientPhone}: <b>{selectedLabOrder.patient_phone}</b></p>
@@ -861,35 +987,80 @@ export default function App() {
                     return <div className="lab-result-test" key={name}>
                       <label className="test-check-item"><input type="checkbox" checked={checked} onChange={(event) => toggleLabTest(name, event.target.checked)} /><span>{name}{typeof test === "object" && test.instructions ? ` · ${test.instructions}` : ""}</span></label>
                       {checked && <div className="lab-result-fields">
-                        <label className="field">{t.resultValue}<input value={labResultDetails.find((item) => item.test_name === name)?.value || ""} onChange={(event) => changeLabResult(name, "value", event.target.value)} /></label>
-                        <label className="field">{t.resultUnit}<input value={labResultDetails.find((item) => item.test_name === name)?.unit || ""} onChange={(event) => changeLabResult(name, "unit", event.target.value)} /></label>
-                        <label className="field">{t.referenceRange}<input value={labResultDetails.find((item) => item.test_name === name)?.reference_range || ""} onChange={(event) => changeLabResult(name, "reference_range", event.target.value)} /></label>
-                        <label className="field">{t.findings}<input value={labResultDetails.find((item) => item.test_name === name)?.findings || ""} onChange={(event) => changeLabResult(name, "findings", event.target.value)} /></label>
+                        {(() => {
+                          const detail = labResultDetails.find((item) => item.test_name === name);
+                          const template = labTemplates[name] || {};
+                          const reportType = template.report_type || detail?.report_type;
+                          if (reportType === "imaging") {
+                            return <>
+                              <b className="lab-type-label">{t.labImaging}</b>
+                              <label className="field">{t.findings}<textarea rows="3" value={detail?.findings || ""} onChange={(event) => changeLabResult(name, "findings", event.target.value)} /></label>
+                              <label className="field">{t.impression}<textarea rows="2" value={detail?.impression || ""} onChange={(event) => changeLabResult(name, "impression", event.target.value)} /></label>
+                              <label className="field">{t.recommendation}<textarea rows="2" value={detail?.recommendation || ""} onChange={(event) => changeLabResult(name, "recommendation", event.target.value)} /></label>
+                            </>;
+                          }
+                          if (detail?.parameters?.length) {
+                            return <div className="lab-parameter-list">
+                              <b className="lab-type-label">{reportType === "qualitative" ? t.labQualitative : reportType === "single_numeric" ? t.labSingle : t.labPanel}</b>
+                              <p className="catalog-disclaimer">{t.catalogReference}</p>
+                              {detail.parameters.map((parameter) => {
+                                const definition = (template.parameters || []).find((item) => item.name === parameter.name) || {};
+                                const qualitative = definition.input_type === "qualitative";
+                                return <div className="lab-parameter-row" key={parameter.name}>
+                                  <label className="field">{parameter.name}
+                                    {qualitative ? <select
+                                      value={parameter.value}
+                                      onChange={(event) => changeLabParameter(name, parameter.name, "value", event.target.value)}
+                                    >
+                                      <option value="">—</option>
+                                      {(definition.options || ["Negative", "Positive", "Reactive", "Non-reactive"]).map((option) => <option key={option}>{option}</option>)}
+                                    </select> : <input
+                                      type="text"
+                                      inputMode={definition.input_type === "numeric" ? "decimal" : undefined}
+                                      placeholder={definition.unit ? `${t.resultValue} (${definition.unit})` : t.resultValue}
+                                      value={parameter.value}
+                                      onChange={(event) => changeLabParameter(name, parameter.name, "value", event.target.value)}
+                                    />}
+                                  </label>
+                                  {parameter.unit && <small>{t.resultUnit}: {parameter.unit}</small>}
+                                  {parameter.reference_range && <small>{t.referenceRange}: {parameter.reference_range}</small>}
+                                  {parameter.value && <ResultFlag value={parameter.value} low={parameter.low} high={parameter.high} t={t} />}
+                                </div>;
+                              })}
+                            </div>;
+                          }
+                          return <>
+                            <label className="field">{t.resultValue}<input value={detail?.value || ""} onChange={(event) => changeLabResult(name, "value", event.target.value)} /></label>
+                            <label className="field">{t.resultUnit}<input value={detail?.unit || ""} onChange={(event) => changeLabResult(name, "unit", event.target.value)} /></label>
+                            <label className="field">{t.referenceRange}<input value={detail?.reference_range || ""} onChange={(event) => changeLabResult(name, "reference_range", event.target.value)} /></label>
+                            <label className="field">{t.findings}<input value={detail?.findings || ""} onChange={(event) => changeLabResult(name, "findings", event.target.value)} /></label>
+                          </>;
+                        })()}
                       </div>}
                     </div>;
                   })}
                   <label className="field">{t.resultSummary}<textarea rows="3" value={labSummary} onChange={(event) => setLabSummary(event.target.value)} /></label>
                   <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{t.chooseDocument}<input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => chooseUploads(event, labReport, setLabReport)} /></span></label>
                   <SelectedFiles files={labReport} t={t} onRemove={(index) => setLabReport(labReport.filter((_, itemIndex) => itemIndex !== index))} />
-                  <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length || (!labSummary.trim() && !labResultDetails.some((item) => item.value.trim() || item.findings.trim()) && !labReport.length)}>
+                  <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length                   || (!labSummary.trim() && !labResultDetails.some((item) => item.value?.trim() || item.findings?.trim() || item.impression?.trim() || item.recommendation?.trim() || item.parameters?.some((parameter) => parameter.value?.trim())) && !labReport.length)}>
                     {busy === "publish-lab" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.publishReport}
                   </button>
                 </form>
               </>}
-            </section>
+            </section>}
           </div>
         ) : (
           <div className="doctor-layout">
-            <section className="content-card">
+            {doctorTab === "queue" && <section className="content-card">
               <div className="section-head"><div className="head-icon blue"><Stethoscope size={20} /></div><div><h2>{t.queue}</h2><p>{profile.hospital || t.hospital}</p></div><label className="queue-filter"><Hospital size={15} /><select value={queueFilter} onChange={(event) => setQueueFilter(event.target.value)}><option value="all">{language === "bn" ? "সব হাসপাতাল" : "All hospitals"}</option>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label></div>
               {appointments.length ? <div className="queue-list">{appointments.map((item) => <button className={`queue-item ${selected?.id === item.id ? "selected" : ""}`} key={item.id} disabled={item.hospital !== profile.hospital} title={item.hospital !== profile.hospital ? t.outsideHospital : ""} onClick={() => openPatient(item)}>
                 <span className="avatar"><UserRound size={16} /></span><span className="queue-patient"><b>{item.patient_name}</b><small>{item.hospital} · {item.department}</small><small>{item.extracted_keywords?.join(" · ") || t.keywordsEmpty}</small></span><span className="button secondary queue-select">{language === "bn" ? "দেখুন" : "Select"}</span>
               </button>)}</div> : <EmptyState text={t.noQueue} />}
-            </section>
-            <section className="content-card">
+            </section>}
+            {doctorTab !== "queue" && <section className="content-card">
               {!selected ? <EmptyState text={t.selectPatient} /> : <>
                 <div className="section-head"><div className="head-icon teal"><ShieldCheck size={20} /></div><div><h2>{t.brief}</h2><p>{selected.patient_name} · {selected.department} · {selected.hospital}</p></div><span className="time-badge"><Clock3 size={14} />30-SECOND READ</span></div>
-                {busy === "brief" ? <EmptyState text={t.loading} /> : brief && <>
+                {doctorTab === "history" && (busy === "brief" ? <EmptyState text={t.loading} /> : brief && <>
                   <ClinicalHighlights highlights={patientHistory?.latest_highlights} t={t} />
                   <div className="safety-checks"><b>{t.safety}</b><div className={brief.allergies?.length ? "safety-red" : "safety-amber"}><AlertCircle size={16} />{brief.allergies?.length ? `${t.redCheck} ${brief.allergies.join(" · ")}` : t.amberCheck}</div><div className="safety-amber"><ShieldCheck size={16} />{t.amberCheck}</div></div>
                   <div className="clinical-columns">
@@ -902,13 +1073,31 @@ export default function App() {
                   </div>
                   <div className="summary-panel"><div className="panel-title"><span className="panel-icon blue"><Activity size={16} /></span><h3>{language === "bn" ? "সারাংশ" : "Clinical summary"}</h3></div><p>{brief.summary || t.emptyBrief}</p></div>
                   <ClinicalHistoryPanel history={patientHistory} t={t} onOpenDocument={openDocument} />
-                  <form className="complete-form" onSubmit={completeVisit}>
+                </>)}
+                {doctorTab === "care" && <form className="complete-form" onSubmit={completeVisit}>
                     <h3>{language === "bn" ? "চিকিৎসা চালিয়ে যান" : "Continue care"}</h3>
+                    <label className="field">{t.diagnosis}<CatalogInput
+                      kind="disease"
+                      value={diagnosis}
+                      onChange={setDiagnosis}
+                      onSelect={chooseDiagnosis}
+                      request={request}
+                      t={t}
+                      placeholder={t.suggestDisease}
+                    /></label>
                     <label className="field">{t.visitNotes}<textarea rows="3" value={visitNotes} onChange={(event) => setVisitNotes(event.target.value)} /></label>
                     <section className="structured-editor">
                       <h4>{t.prescribedMeds}</h4>
                       <div className="structured-fields medicine-fields">
-                        <label className="field">{t.medicineName}<input value={medicineDraft.name} onChange={(event) => setMedicineDraft({ ...medicineDraft, name: event.target.value })} /></label>
+                        <label className="field">{t.medicineName}<CatalogInput
+                          kind="medicine"
+                          value={medicineDraft.name}
+                          onChange={(name) => setMedicineDraft({ ...medicineDraft, name })}
+                          onSelect={chooseMedicine}
+                          request={request}
+                          t={t}
+                          placeholder={t.suggestMedicine}
+                        /></label>
                         <label className="field">{t.dose}<input value={medicineDraft.dose} onChange={(event) => setMedicineDraft({ ...medicineDraft, dose: event.target.value })} /></label>
                         <label className="field">{t.timing}<input value={medicineDraft.timing} onChange={(event) => setMedicineDraft({ ...medicineDraft, timing: event.target.value })} /></label>
                         <label className="field">{t.duration}<input value={medicineDraft.duration} onChange={(event) => setMedicineDraft({ ...medicineDraft, duration: event.target.value })} /></label>
@@ -916,6 +1105,7 @@ export default function App() {
                       <button type="button" className="button secondary" onClick={() => checkAndAdd("medicine", medicineDraft)} disabled={busy === "medicine-check" || !medicineDraft.name.trim()}>
                         {busy === "medicine-check" ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}{t.addMedicine}
                       </button>
+                      <p className="catalog-disclaimer">{t.medicineDefaults}</p>
                       {medicines.length > 0 && <div className="structured-list">{medicines.map((item, index) => <div className="structured-row" key={`${item.name}-${index}`}><span><b>{item.name}</b><small>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</small></span><button type="button" className="text-button" onClick={() => setMedicines(medicines.filter((_, itemIndex) => itemIndex !== index))}>{t.remove}</button></div>)}</div>}
                     </section>
                     {safetyReview && <div className="review-result has-alert">
@@ -935,7 +1125,15 @@ export default function App() {
                           }} /><span>{name}</span></label>;
                         })}</div>
                         <div className="structured-fields test-fields">
-                          <label className="field">{t.customTest}<input value={testDraft.name} onChange={(event) => setTestDraft({ ...testDraft, name: event.target.value })} /></label>
+                          <label className="field">{t.customTest}<CatalogInput
+                            kind="test"
+                            value={testDraft.name}
+                            onChange={(name) => setTestDraft({ ...testDraft, name })}
+                            onSelect={chooseTest}
+                            request={request}
+                            t={t}
+                            placeholder={t.suggestTest}
+                          /></label>
                           <label className="field">{t.testInstructions}<input value={testDraft.instructions} onChange={(event) => setTestDraft({ ...testDraft, instructions: event.target.value })} /></label>
                         </div>
                         <button type="button" className="button secondary" onClick={() => checkAndAdd("test", testDraft)} disabled={busy === "test-check" || !testDraft.name.trim()}>
@@ -957,10 +1155,9 @@ export default function App() {
                     <SelectedFiles files={report} t={t} onRemove={(index) => setReport(report.filter((_, itemIndex) => itemIndex !== index))} />
                     <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="checkmark">✓</span><span>{t.consent}</span></label>
                     <button className="button primary" disabled={busy === "complete" || !consent || (testsOrdered && !orderedTests.length) || (referred && !referralReason.trim())}>{busy === "complete" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.completeVisit}</button>
-                  </form>
-                </>}
+                  </form>}
               </>}
-            </section>
+            </section>}
           </div>
         )}
         <footer className="app-footer"><span><HeartPulse size={14} /> SwasthyaSetu · OPD continuity</span><span>Decision support only · Verify with the patient</span></footer>
@@ -979,6 +1176,111 @@ function SectionTitle({ icon, title }) {
   return <div className="section-head"><div className="head-icon teal">{icon}</div><div><h2>{title}</h2></div></div>;
 }
 
+export function RoleTabs({ role, active, onChange, t }) {
+  const tabs = role === "patient"
+    ? [["booking", t.tabBooking], ["visits", t.tabVisits], ["reports", t.tabReports], ["memory", t.tabMemory]]
+    : role === "doctor"
+      ? [["queue", t.tabQueue], ["history", t.tabHistory], ["care", t.tabCare]]
+      : [["queue", t.tabPathlab], ["result", t.tabResult]];
+  return <nav className="role-tabs" aria-label="Dashboard sections">
+    {tabs.map(([value, label]) => <button
+      type="button"
+      key={value}
+      className={active === value ? "active" : ""}
+      aria-current={active === value ? "page" : undefined}
+      onClick={() => onChange(value)}
+    >{label}</button>)}
+  </nav>;
+}
+
+function CatalogInput({ kind, value, onChange, onSelect, request, t, placeholder }) {
+  const [suggestions, setSuggestions] = useState([]);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!value.trim()) {
+      setSuggestions([]);
+      return () => { active = false; };
+    }
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams({ kind, q: value, limit: "8" });
+      request(`/api/reference/suggest?${query.toString()}`)
+        .then((result) => {
+          if (active) {
+            setSuggestions(result.items || []);
+            setActiveIndex(-1);
+          }
+        })
+        .catch(() => {
+          if (active) setSuggestions([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [kind, request, value]);
+
+  function select(item) {
+    onSelect(item);
+    setOpen(false);
+    setActiveIndex(-1);
+  }
+
+  function handleKeyDown(event) {
+    if (!open || !suggestions.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => (index - 1 + suggestions.length) % suggestions.length);
+    } else if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      select(suggestions[activeIndex]);
+    } else if (event.key === "Escape") {
+      setOpen(false);
+    }
+  }
+
+  const secondary = (item) => kind === "medicine"
+    ? [...(item.brands || []), item.category].filter(Boolean).join(" · ")
+    : kind === "disease"
+      ? `${item.icd10} · ${item.default_department}`
+      : `${item.code} · ${item.category}`;
+
+  return <div className="catalog-autocomplete">
+    <input
+      value={value}
+      placeholder={placeholder}
+      onChange={(event) => { onChange(event.target.value); setOpen(true); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setTimeout(() => setOpen(false), 120)}
+      onKeyDown={handleKeyDown}
+      role="combobox"
+      aria-expanded={open && suggestions.length > 0}
+      aria-autocomplete="list"
+    />
+    {open && suggestions.length > 0 && <ul className="catalog-suggestions" role="listbox">
+      {suggestions.map((item, index) => <li key={`${item.name}-${item.code || item.icd10 || ""}`}>
+        <button
+          type="button"
+          role="option"
+          aria-selected={activeIndex === index}
+          className={activeIndex === index ? "active" : ""}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => select(item)}
+        >
+          <strong>{item.name}</strong><small>{secondary(item)}</small>
+        </button>
+      </li>)}
+    </ul>}
+    {open && value.trim() && <small className="catalog-hint">{t.selectSuggestion}</small>}
+  </div>;
+}
+
 export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
@@ -994,6 +1296,7 @@ export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument
       <small>{t.symptomsCol}: {appointment.symptoms_raw}</small>
       {appointment.status === "completed" && <div className="care-card">
         <h3>{t.prescriptionCard}</h3>
+        {appointment.diagnosis && <div className="history-detail"><b>{t.diagnosisRecorded}</b><p>{appointment.diagnosis}</p></div>}
         <h4>{t.prescribedMeds}</h4>
         {medicines.length ? <ul className="care-medicine-list">{medicines.map((item, index) => <li key={`${item.name}-${index}`}><b>{item.name}</b><span>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="empty-note">{t.noPrescription}</p>}
         {appointment.tests_ordered && <section className="patient-tests"><h4>{t.testChecklist}</h4>{tests.length ? <CareTestChecklist tests={tests} labOrder={labOrder} t={t} /> : <p className="empty-note">{t.noTests}</p>}</section>}
@@ -1039,13 +1342,42 @@ export function LabReportCard({ order, t, onOpenDocument }) {
     {order.result_summary && <p className="lab-summary">{order.result_summary}</p>}
     {results.map((item, index) => <div className="lab-result-line" key={`${item.test_name}-${index}`}>
       <b>{item.test_name}</b>
-      <span>{[item.value, item.unit, item.reference_range && `${t.referenceRange}: ${item.reference_range}`, item.findings].filter(Boolean).join(" · ")}</span>
+      {item.parameters?.length
+        ? <div className="lab-result-parameters">{item.parameters.map((parameter, parameterIndex) => <div className="lab-result-parameter" key={`${parameter.name}-${parameterIndex}`}>
+          <strong>{parameter.name}</strong>
+          <span>{[parameter.value, parameter.unit, parameter.reference_range && `${t.referenceRange}: ${parameter.reference_range}`].filter(Boolean).join(" · ")}</span>
+          {parameter.flag && <ResultFlag flag={parameter.flag} t={t} />}
+        </div>)}</div>
+        : <span>{[item.value, item.unit, item.reference_range && `${t.referenceRange}: ${item.reference_range}`, item.findings].filter(Boolean).join(" · ")}</span>}
+      {[item.findings, item.impression, item.recommendation].filter(Boolean).map((text, textIndex) => <p key={`${item.test_name}-note-${textIndex}`}>{text}</p>)}
     </div>)}
     {order.report_image_name && <small>{t.labReportImage}: {order.report_image_name}</small>}
     {order.nurse_name && <small>{t.nurseName}: {order.nurse_name}</small>}
     {order.completed_at && <small>{new Date(order.completed_at).toLocaleString()}</small>}
     <DocumentLinks documents={order.documents} t={t} onOpenDocument={onOpenDocument} />
   </article>;
+}
+
+function ResultFlag({ value, low, high, flag: givenFlag, t }) {
+  let flag = givenFlag;
+  if (!flag && value !== undefined && value !== null && String(value).trim()) {
+    const text = String(value).trim().toLowerCase();
+    if (["positive", "reactive", "detected", "present", "abnormal"].includes(text)) flag = "abnormal";
+    else if (["negative", "non-reactive", "not detected", "absent", "normal"].includes(text)) flag = "info";
+    else {
+      const numeric = Number(text);
+      if (Number.isFinite(numeric) && low != null && numeric < Number(low)) flag = "low";
+      else if (Number.isFinite(numeric) && high != null && numeric > Number(high)) flag = "high";
+      else if (Number.isFinite(numeric) && (low != null || high != null)) flag = "normal";
+      else flag = "info";
+    }
+  }
+  if (!flag) return null;
+  const label = flag === "low" ? t.low
+    : flag === "high" ? t.high
+      : flag === "normal" ? t.normal
+        : flag === "abnormal" ? t.abnormal : t.info;
+  return <span className={`result-flag ${flag}`}>{label}</span>;
 }
 
 export function DocumentLinks({ documents = [], t, onOpenDocument }) {
@@ -1112,6 +1444,7 @@ function ClinicalHighlights({ highlights, t }) {
         <b>{t.recentVisit}</b>
         <p>{visit.hospital} · {visit.department}</p>
         <small>{visit.doctor_name} · {visit.date ? new Date(visit.date).toLocaleString() : ""}</small>
+        {visit.diagnosis && <strong>{t.diagnosisRecorded}: {visit.diagnosis}</strong>}
         {visit.doctor_notes && <blockquote>{visit.doctor_notes}</blockquote>}
       </article>}
       <article className="highlight-card medicines-highlight">
@@ -1124,7 +1457,15 @@ function ClinicalHighlights({ highlights, t }) {
         <b>{t.labs} · {lab.hospital}</b>
         <p>{lab.tests?.map((item) => typeof item === "string" ? item : item.name).join(" · ")}</p>
         {lab.result_summary && <strong>{lab.result_summary}</strong>}
-        {labDetails.map((item, index) => <small key={`${item.test_name}-${index}`}>{item.test_name}: {[item.value, item.unit, item.findings].filter(Boolean).join(" · ")}</small>)}
+        {labDetails.map((item, index) => <div className="highlight-lab-result" key={`${item.test_name}-${index}`}>
+          <strong>{item.test_name}</strong>
+          {item.parameters?.length
+            ? item.parameters.map((parameter, parameterIndex) => <small key={`${parameter.name}-${parameterIndex}`}>
+              {parameter.name}: {[parameter.value, parameter.unit].filter(Boolean).join(" ")}
+              {parameter.flag && <ResultFlag flag={parameter.flag} t={t} />}
+            </small>)
+            : <small>{[item.value, item.unit, item.findings].filter(Boolean).join(" · ")}</small>}
+        </div>)}
       </article>}
     </div>
   </section>;
@@ -1142,6 +1483,7 @@ export function ClinicalHistoryPanel({ history, t, onOpenDocument }) {
         </div>
         <p className="history-doctor">{t.visitDoctor}: {visit.doctor_name}</p>
         <p className="history-symptoms"><b>{t.symptomsCol}:</b> {visit.symptoms}</p>
+        {visit.diagnosis && <div className="history-detail"><b>{t.diagnosisRecorded}</b><p>{visit.diagnosis}</p></div>}
         {visit.doctor_notes && <div className="doctor-notes-callout"><b>{t.doctorNotes}</b><p>{visit.doctor_notes}</p></div>}
         <HistoryMedicines medicines={visit.prescription_medicines} t={t} />
         {visit.ordered_tests?.length > 0 && <div className="history-detail"><b>{t.orderedTests}</b><div className="keyword-list">{visit.ordered_tests.map((test, testIndex) => <span key={`${test.name}-${testIndex}`}>{test.name}{test.instructions ? ` · ${test.instructions}` : ""}</span>)}</div></div>}

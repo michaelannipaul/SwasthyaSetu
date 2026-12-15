@@ -21,6 +21,7 @@ from fastapi import (
     FastAPI,
     File,
     HTTPException,
+    Query,
     Request,
     UploadFile,
     status,
@@ -33,6 +34,7 @@ load_dotenv(Path(__file__).with_name(".env"))
 
 import ai  # noqa: E402
 import db  # noqa: E402
+import medical_catalog  # noqa: E402
 from auth import (  # noqa: E402
     authenticate,
     current_user,
@@ -392,6 +394,7 @@ class CompleteAppointmentRequest(BaseModel):
     consent: bool
     doctor_notes: str = Field(default="", max_length=4000)
     visit_notes: str = Field(default="", max_length=4000)
+    diagnosis: str = Field(default="", max_length=500)
     medicines: List[PrescriptionMedicine] = Field(default_factory=list, max_length=30)
     tests_ordered: bool = False
     ordered_tests: List[OrderedTest] = Field(default_factory=list, max_length=30)
@@ -421,12 +424,27 @@ class CompleteAppointmentRequest(BaseModel):
         return self
 
 
+class LabParameterResult(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    value: str = Field(default="", max_length=300)
+    unit: str = Field(default="", max_length=80)
+    reference_range: str = Field(default="", max_length=160)
+    low: Optional[float] = None
+    high: Optional[float] = None
+
+
 class LabResultDetail(BaseModel):
     test_name: str = Field(min_length=1, max_length=200)
+    report_type: Optional[
+        Literal["panel", "single_numeric", "qualitative", "imaging"]
+    ] = None
+    parameters: List[LabParameterResult] = Field(default_factory=list, max_length=100)
     value: str = Field(default="", max_length=300)
     unit: str = Field(default="", max_length=80)
     reference_range: str = Field(default="", max_length=160)
     findings: str = Field(default="", max_length=1000)
+    impression: str = Field(default="", max_length=1000)
+    recommendation: str = Field(default="", max_length=1000)
 
     @model_validator(mode="before")
     @classmethod
@@ -759,9 +777,135 @@ def _check_record_content(request: VisitRequest) -> bool:
     )
 
 
+def _normalized_lab_results(
+    results: List[LabResultDetail],
+) -> List[Dict[str, Any]]:
+    normalized: List[Dict[str, Any]] = []
+    for result in results:
+        template = medical_catalog.get_test_template(result.test_name)
+        report_type = result.report_type or (
+            template["report_type"] if template else "panel"
+        )
+        definitions = template.get("parameters", []) if template else []
+        parameters = []
+        for index, parameter in enumerate(result.parameters):
+            definition = next(
+                (
+                    item
+                    for item in definitions
+                    if item["name"].casefold() == parameter.name.casefold()
+                ),
+                definitions[index] if len(definitions) == 1 and index == 0 else None,
+            )
+            unit = parameter.unit or (definition["unit"] if definition else "")
+            reference_range = parameter.reference_range or (
+                definition["reference_range"] if definition else ""
+            )
+            low = parameter.low if parameter.low is not None else (
+                definition.get("low") if definition else None
+            )
+            high = parameter.high if parameter.high is not None else (
+                definition.get("high") if definition else None
+            )
+            reference = {"low": low, "high": high} if low is not None or high is not None else None
+            flag = medical_catalog.compute_flag(
+                parameter.value,
+                reference,
+            )
+            parameters.append(
+                {
+                    "name": parameter.name.strip(),
+                    "value": parameter.value.strip(),
+                    "unit": unit,
+                    "reference_range": reference_range,
+                    "flag": flag,
+                }
+            )
+
+        # Older clients submit one value/findings tuple per test; map it onto
+        # the template's first parameter while retaining the legacy fields.
+        if not parameters and (result.value.strip() or result.findings.strip()):
+            definition = definitions[0] if definitions else None
+            value = result.value.strip() or result.findings.strip()
+            unit = result.unit or (definition["unit"] if definition else "")
+            reference_range = result.reference_range or (
+                definition["reference_range"] if definition else ""
+            )
+            parameters.append(
+                {
+                    "name": definition["name"] if definition else result.test_name,
+                    "value": value,
+                    "unit": unit,
+                    "reference_range": reference_range,
+                    "flag": medical_catalog.compute_flag(
+                        result.value or result.findings,
+                        (
+                            {
+                                "low": definition.get("low"),
+                                "high": definition.get("high"),
+                            }
+                            if definition and (
+                                definition.get("low") is not None
+                                or definition.get("high") is not None
+                            )
+                            else None
+                        ),
+                    ),
+                }
+            )
+        normalized.append(
+            {
+                "test_name": result.test_name.strip(),
+                "report_type": report_type,
+                "parameters": parameters,
+                "findings": result.findings.strip(),
+                "impression": result.impression.strip(),
+                "recommendation": result.recommendation.strip(),
+                "value": result.value.strip(),
+                "unit": result.unit.strip(),
+                "reference_range": result.reference_range.strip(),
+            }
+        )
+    return normalized
+
+
 @app.get("/api/health")
 def health() -> Dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/reference/suggest")
+def reference_suggestions(
+    kind: Literal["medicine", "test", "disease"],
+    q: str = Query(default="", max_length=100),
+    limit: int = Query(default=10, ge=1, le=20),
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    del user
+    return {
+        "kind": kind,
+        "query": q,
+        "items": medical_catalog.suggest(kind, q, limit=limit),
+    }
+
+
+@app.get("/api/reference/test-template")
+def reference_test_template(
+    name: str = Query(min_length=1, max_length=100),
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    del user
+    template = medical_catalog.get_test_template(name)
+    if not template:
+        raise HTTPException(status_code=404, detail="No reference template found.")
+    return {
+        "template": template,
+        "disclaimer": (
+            "Reference ranges are illustrative and can vary by laboratory, method, "
+            "age, sex, pregnancy status, and clinical context. A qualified clinician "
+            "must verify each result before use."
+        ),
+    }
 
 
 @app.post("/api/auth/login")
@@ -957,6 +1101,7 @@ async def patient_history(
                 "doctor_name": doctor["full_name"] if doctor else appointment.get("completed_by_doctor"),
                 "date": _iso_value(appointment.get("completed_at") or appointment.get("created_at")),
                 "symptoms": appointment["symptoms_raw"],
+                "diagnosis": appointment.get("diagnosis") or "",
                 "doctor_notes": appointment.get("doctor_notes") or "",
                 "prescription_medicines": response["prescription_medicines"],
                 "ordered_tests": response["ordered_tests"],
@@ -1079,6 +1224,7 @@ async def patient_history(
                 "hospital": latest_visit["hospital"],
                 "department": latest_visit["department"],
                 "doctor_name": latest_visit["doctor_name"],
+                "diagnosis": latest_visit["diagnosis"],
                 "doctor_notes": latest_visit["doctor_notes"],
             }
             if latest_visit
@@ -1127,6 +1273,7 @@ async def finish_appointment(
                 consent=_form_bool(form.get("consent")),
                 doctor_notes=str(form.get("doctor_notes") or form.get("visit_notes") or ""),
                 visit_notes=str(form.get("visit_notes") or ""),
+                diagnosis=str(form.get("diagnosis") or ""),
                 medicines=_parse_form_json(form.get("medicines")),
                 tests_ordered=_form_bool(form.get("tests_ordered")),
                 ordered_tests=_parse_form_json(form.get("ordered_tests")),
@@ -1175,6 +1322,9 @@ async def finish_appointment(
         "Department: {}.".format(appointment["department"]),
         "Visit date: {}.".format(appointment["created_at"]),
     ]
+    diagnosis = payload.diagnosis.strip()
+    if diagnosis:
+        facts.append("Clinician-recorded diagnosis: {}.".format(diagnosis))
     doctor_notes = (payload.doctor_notes or payload.visit_notes).strip()
     if doctor_notes:
         facts.append("Doctor notes: {}.".format(doctor_notes))
@@ -1225,6 +1375,7 @@ async def finish_appointment(
         "referral_hospital": payload.referral_hospital if payload.referred else None,
         "referral_department": payload.referral_department if payload.referred else None,
         "referral_reason": payload.referral_reason.strip() if payload.referred else None,
+        "diagnosis": diagnosis or None,
         "doctor_notes": doctor_notes or None,
         "completed_by_doctor": user["user_id"],
     }
@@ -1394,9 +1545,10 @@ async def finish_lab_order(
             status_code=422,
             detail="Provide a result summary or at least one result value/finding.",
         )
+    normalized_results = _normalized_lab_results(details)
     detail_payload = {
         "checked_tests": [requested_by_case[name.casefold()] for name in confirmed],
-        "results": [item.model_dump() for item in details],
+        "results": normalized_results,
     }
     report_lines = [
         "Verified Pathlab report.",
@@ -1411,21 +1563,36 @@ async def finish_lab_order(
             item for item in details
             if item.test_name.strip().casefold() == test_name.casefold()
         ]
-        result_text = "; ".join(
-            field
-            for item in matching_details
-            for field in (
-                "value: {}".format(item.value.strip()) if item.value.strip() else "",
-                "unit: {}".format(item.unit.strip()) if item.unit.strip() else "",
-                "reference range: {}".format(item.reference_range.strip())
-                if item.reference_range.strip()
-                else "",
-                "findings: {}".format(item.findings.strip())
-                if item.findings.strip()
-                else "",
-            )
-            if field
-        )
+        matching_normalized = [
+            item
+            for item in normalized_results
+            if item["test_name"].casefold() == test_name.casefold()
+        ]
+        result_text_parts = []
+        for item in matching_normalized:
+            for parameter in item["parameters"]:
+                result_text_parts.append(
+                    "{}: {}{} (reference {}; {})".format(
+                        parameter["name"],
+                        parameter["value"],
+                        " " + parameter["unit"] if parameter["unit"] else "",
+                        parameter["reference_range"] or "not specified",
+                        parameter["flag"],
+                    )
+                )
+            for key, label in (
+                ("findings", "Findings"),
+                ("impression", "Impression"),
+                ("recommendation", "Recommendation"),
+            ):
+                if item[key]:
+                    result_text_parts.append("{}: {}".format(label, item[key]))
+        for item in matching_details:
+            if item.findings.strip() and not any(
+                normalized_item["findings"] for normalized_item in matching_normalized
+            ):
+                result_text_parts.append("Findings: {}".format(item.findings.strip()))
+        result_text = "; ".join(result_text_parts)
         report_lines.append(
             "Lab test: {} on {} at {}.{}".format(
                 test_name,

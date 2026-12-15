@@ -475,6 +475,7 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
         headers=doctor_headers,
         data={
             "consent": "true",
+            "diagnosis": "Acute bronchitis",
             "doctor_notes": "Continue medicine and return in one week.",
             "medicines": '[{"name":"Sample tablet","dose":"10 mg","timing":"nightly","duration":"7 days"}]',
             "tests_ordered": "true",
@@ -486,6 +487,7 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
         ],
     )
     assert completion.status_code == 200
+    assert completion.json()["appointment"]["diagnosis"] == "Acute bronchitis"
     prescription = completion.json()["appointment"]["documents"][0]
     assert prescription["doc_type"] == "prescription"
     assert "file_data" not in prescription
@@ -523,6 +525,10 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
         ],
     )
     assert lab_completion.status_code == 200
+    published_details = lab_completion.json()["lab_order"]["result_details"]
+    assert published_details["results"][0]["report_type"] == "panel"
+    assert published_details["results"][0]["parameters"][0]["name"] == "Hemoglobin (Hb)"
+    assert published_details["results"][0]["parameters"][0]["flag"] == "info"
     lab_document = next(
         item for item in lab_completion.json()["lab_order"]["documents"]
         if item["doc_type"] == "lab_report"
@@ -609,6 +615,7 @@ def test_clinical_documents_are_stored_visible_and_in_structured_history(monkeyp
     assert payload["recent_visits"][0]["appointment_id"] == follow_up["id"]
     assert payload["recent_visits"][0]["doctor_notes"] == "Latest follow-up note."
     assert payload["recent_visits"][1]["doctor_notes"] == "Continue medicine and return in one week."
+    assert payload["recent_visits"][1]["diagnosis"] == "Acute bronchitis"
     assert payload["recent_visits"][1]["prescription_medicines"][0]["name"] == "Sample tablet"
     assert payload["lab_reports"][0]["nurse_name"] == "Priya Das"
     assert {item["doc_type"] for item in payload["documents"]} == {"prescription", "lab_report"}
