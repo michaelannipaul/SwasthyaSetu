@@ -1,0 +1,94 @@
+"""Verify PostgreSQL statements use psycopg placeholders with matching parameters."""
+
+from contextlib import contextmanager
+
+import db
+
+
+def test_postgres_queries_have_matching_placeholders(monkeypatch):
+    executed = []
+    user = {
+        "id": 3,
+        "username": "sample_patient",
+        "full_name": "Sample Patient",
+        "password_hash": "scrypt$hash",
+        "role": "patient",
+        "hospital": None,
+        "department": None,
+        "geniffy_space_id": "user_sample_patient",
+    }
+    appointment = {
+        "id": 7,
+        "patient_username": "sample_patient",
+        "patient_name": "Sample Patient",
+        "hospital": "Burdwan District Hospital",
+        "department": "General Medicine",
+        "symptoms_raw": "Fever",
+        "extracted_keywords": '["fever"]',
+        "triage_summary": "General medicine review.",
+        "status": "booked",
+        "created_at": "2026-12-15 12:00:00",
+    }
+
+    class Cursor:
+        def __init__(self, row=None, rows=None):
+            self.row = row
+            self.rows = rows or []
+
+        def fetchone(self):
+            return self.row
+
+        def fetchall(self):
+            return self.rows
+
+    class Connection:
+        def execute(self, query, params=()):
+            executed.append((query, params))
+            assert "?" not in query
+            assert query.count("%s") == len(params)
+            if "INSERT INTO users" in query or "UPDATE appointments" in query:
+                return Cursor({"id": 7})
+            if "INSERT INTO appointments" in query:
+                return Cursor({"id": 7})
+            if "FROM users" in query:
+                return Cursor(user)
+            if "FROM appointments" in query:
+                return Cursor(appointment, [appointment])
+            return Cursor()
+
+    connection = Connection()
+
+    @contextmanager
+    def fake_connection():
+        yield connection
+
+    monkeypatch.setattr(db, "DATABASE_URL", "postgresql://unit-test")
+    monkeypatch.setattr(db, "_initialized", True)
+    monkeypatch.setattr(db, "_connection", fake_connection)
+
+    created_user = db.create_user(
+        "sample_patient", "Sample Patient", "scrypt$hash", "patient", None, None,
+        "user_sample_patient",
+    )
+    created_appointment = db.create_appointment(
+        {
+            "patient_username": "sample_patient",
+            "patient_name": "Sample Patient",
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Fever",
+            "extracted_keywords": '["fever"]',
+            "triage_summary": "General medicine review.",
+        }
+    )
+    assert db.get_user("sample_patient")["username"] == "sample_patient"
+    assert db.get_appointment(7)["id"] == 7
+    assert db.list_appointments(
+        patient_username="sample_patient",
+        hospital="Burdwan District Hospital",
+        status="booked",
+    )
+    assert db.complete_appointment(7)["status"] == "booked"
+    assert created_user["id"] == 3
+    assert created_appointment["id"] == 7
+    assert len(executed) == 9

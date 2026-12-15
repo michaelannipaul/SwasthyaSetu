@@ -94,7 +94,7 @@ def _initialize_database() -> None:
     if DATABASE_URL:
         statements = [
             """CREATE TABLE IF NOT EXISTS users (
-                id BIGSERIAL PRIMARY KEY,
+                id SERIAL PRIMARY KEY,
                 username TEXT NOT NULL UNIQUE,
                 full_name TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
@@ -104,7 +104,7 @@ def _initialize_database() -> None:
                 geniffy_space_id TEXT NOT NULL
             )""",
             """CREATE TABLE IF NOT EXISTS appointments (
-                id BIGSERIAL PRIMARY KEY,
+                id SERIAL PRIMARY KEY,
                 patient_username TEXT NOT NULL,
                 patient_name TEXT NOT NULL,
                 hospital TEXT NOT NULL,
@@ -211,7 +211,7 @@ def create_user(
                 cursor = connection.execute(
                     """INSERT INTO users
                        (username, full_name, password_hash, role, hospital, department, geniffy_space_id)
-                       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+                       VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (
                         username,
                         full_name,
@@ -222,7 +222,12 @@ def create_user(
                         geniffy_space_id,
                     ),
                 )
-                return dict(cursor.fetchone())
+                user_id = cursor.fetchone()["id"]
+                return dict(
+                    connection.execute(
+                        "SELECT * FROM users WHERE id = %s", (user_id,)
+                    ).fetchone()
+                )
             cursor = connection.execute(
                 """INSERT INTO users
                    (username, full_name, password_hash, role, hospital, department, geniffy_space_id)
@@ -265,10 +270,15 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
                 """INSERT INTO appointments
                    (patient_username, patient_name, hospital, department, symptoms_raw,
                     extracted_keywords, triage_summary)
-                   VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 params,
             )
-            return dict(cursor.fetchone())
+            appointment_id = cursor.fetchone()["id"]
+            return dict(
+                connection.execute(
+                    "SELECT * FROM appointments WHERE id = %s", (appointment_id,)
+                ).fetchone()
+            )
         cursor = connection.execute(
             """INSERT INTO appointments
                (patient_username, patient_name, hospital, department, symptoms_raw,
@@ -317,10 +327,17 @@ def complete_appointment(appointment_id: int) -> Optional[Dict[str, Any]]:
         if DATABASE_URL:
             cursor = connection.execute(
                 """UPDATE appointments SET status = 'completed'
-                   WHERE id = ? RETURNING *""",
+                   WHERE id = %s RETURNING id""",
                 (appointment_id,),
             )
-            return _row_dict(cursor.fetchone())
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return _row_dict(
+                connection.execute(
+                    "SELECT * FROM appointments WHERE id = %s", (row["id"],)
+                ).fetchone()
+            )
         connection.execute(
             "UPDATE appointments SET status = 'completed' WHERE id = ?",
             (appointment_id,),
