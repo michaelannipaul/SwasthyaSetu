@@ -1,8 +1,8 @@
 # SwasthyaSetu — Continuity of Care Across Hospitals
 
-SwasthyaSetu is a consent-first clinical handoff for patients who move between hospitals. A patient can carry clinician-verified diagnoses, medicines, allergies and lab history into the next OPD visit, instead of relying on paper prescriptions or memory. A private Geniffy space is the only persistent clinical history store; each signed-in test patient gets a separate `user_<user_id>` space.
+SwasthyaSetu is a bilingual patient-and-doctor OPD booking and continuity platform. Patients can describe symptoms for AI-assisted department routing, book at a supported hospital, review their bookings, and control their Geniffy memory. Doctors can review their hospital's queue, open a 30-second Geniffy clinical brief, and add visit notes, medicines, allergies, or report details to the patient's history.
 
-The MVP includes a two-account demo sign-in, explicit consent before writes, a structured visit form, optional Gemini prescription-image extraction, a 30-second doctor brief, a prescription/recent-test clash check, a reviewable memory vault, corrections, and permanent "Forget Me". English and বাংলা are supported.
+PostgreSQL is used when `DATABASE_URL` is configured in `backend/.env`; otherwise the API uses an in-memory SQLite database for local runs and offline tests. Passwords are stored as salted `hashlib.scrypt` hashes. Clinical history remains in each patient's private Geniffy space.
 
 > **Safety and deployment note:** The included accounts and auth are for a local buildathon demo only. Do not enter real patient information or deploy this MVP as a clinical system. There is no production identity provider, clinician authorization, audit/compliance program, encryption-at-rest policy or medical-device validation. Gemini output is decision support and must be reviewed by a clinician; never use it as a substitute for clinical judgment.
 
@@ -17,7 +17,7 @@ The Geniffy API key is loaded only by Python from `backend/.env`; it is never se
 
 Prerequisites: Python 3.9+ and Node.js 18+.
 
-1. In the repository root, copy `backend/.env.example` to `backend/.env`. Add your Geniffy API key and Gemini API key. Set a long, random `APP_SECRET_KEY`; do not commit `.env`.
+1. In the repository root, copy `backend/.env.example` to `backend/.env`. Add your Geniffy API key and Gemini API key. Optionally set `DATABASE_URL` to a PostgreSQL connection string. Set a long, random `APP_SECRET_KEY`; do not commit `.env`.
 
    ```powershell
    Copy-Item backend\.env.example backend\.env
@@ -58,19 +58,24 @@ Prerequisites: Python 3.9+ and Node.js 18+.
 |---|---|
 | `rahul_das` | `demo123` |
 | `anita_roy` | `demo123` |
+| `dr_burdwan` | `demo123` |
+| `dr_sskm` | `demo123` |
 
-These are test-only accounts with no preloaded medical records. Select either account and enter the demo notes during the walkthrough.
+These are test-only accounts with no preloaded medical records. The doctor demos are assigned to Burdwan District Hospital (General Medicine) and SSKM Hospital Kolkata (Pulmonology).
 
 ## Four-step demo script
 
-1. **Save at Burdwan:** Sign in as `rahul_das`. Keep **Burdwan District Hospital** selected. In **Record visit**, enter a clinician-verified diagnosis, `Penicillin` in known allergies, an appropriate test such as `CBC`, its date and an optional result; add a medicine if desired. Check the explicit Geniffy consent box and click **Save to patient memory**.
-2. **Switch to SSKM:** Change the top **Current hospital** selector to **SSKM Hospital Kolkata**. The patient identity remains the signed-in token's identity and the underlying memory space stays the same.
-3. **Retrieve 30s Brief:** Open **Doctor brief**, enter a reason such as `Fever and throat infection`, and click **Load 30-second brief**. Show the red allergy banner, medication/test history and two-sentence summary sourced from the recalled Geniffy notes.
-4. **Flag Clashing Prescription:** Set the proposal type to **Medicine**, enter `Amoxicillin 500mg`, and click **Check & prescribe**. Review the red allergy warning. Edit the proposal or choose a non-conflicting demo item and re-check; only a clear result plus explicit consent enables saving the reviewed action to the same patient memory.
+1. **Book an OPD visit:** Sign in as `rahul_das`, enter symptoms in English or Bengali, run **Find OPD Department**, choose the hospital, and book the recommended department.
+2. **Open the doctor queue:** Sign in as the doctor assigned to that hospital, select the booked patient, and review the 30-second Geniffy brief and safety checks.
+3. **Continue care:** Enter visit notes, medicines, allergies, or upload a report; confirm patient consent to save the facts to their Geniffy history and complete the visit.
+4. **Review patient continuity:** Sign back in as the patient to see the completed appointment and their Memory Vault. Patients can refresh or permanently forget their Geniffy history.
 
 ## API overview
 
-- `POST /api/auth/login`, `GET /api/auth/me`
+- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- `POST /api/triage`
+- `POST /api/appointments`, `GET /api/appointments`
+- `POST /api/appointments/{id}/complete`
 - `POST /api/visits` — consent-gated clinician-verified visit record
 - `POST /api/prescription/ocr` — authenticated image extraction, no save
 - `POST /api/brief` — Geniffy recall followed by Gemini summary

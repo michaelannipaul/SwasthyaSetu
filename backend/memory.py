@@ -52,7 +52,7 @@ def _call(operation: str, callback: Any) -> Any:
 
 
 def space_for(user_id: str) -> Any:
-    space_name = "user_{}".format(user_id)
+    space_name = user_id if user_id.startswith("user_") else "user_{}".format(user_id)
     patient_memory = _call("space lookup", lambda: _ready_client().space(space_name))
     with _identity_lock:
         if space_name not in _identified_spaces:

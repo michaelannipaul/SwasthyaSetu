@@ -1,4 +1,4 @@
-"""Small signed-token authentication for the two demo-only patient accounts."""
+"""Signed bearer tokens backed by persisted user accounts."""
 
 import base64
 import hashlib
@@ -7,21 +7,12 @@ import json
 import os
 import secrets
 import time
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-DEMO_ACCOUNTS = {
-    "rahul_das": {
-        "password_hash": hashlib.sha256(b"demo123").hexdigest(),
-        "display_name": "Rahul Das",
-    },
-    "anita_roy": {
-        "password_hash": hashlib.sha256(b"demo123").hexdigest(),
-        "display_name": "Anita Roy",
-    },
-}
+import db
 
 # A process-local fallback keeps local demos runnable. Set APP_SECRET_KEY to a
 # persistent, random secret for deployments; never use the demo accounts live.
@@ -56,31 +47,69 @@ def verify_token(token: str) -> Optional[str]:
             return None
         payload = json.loads(_b64decode(encoded).decode("utf-8"))
         user_id = payload.get("sub")
-        if payload.get("exp", 0) <= int(time.time()) or user_id not in DEMO_ACCOUNTS:
+        if payload.get("exp", 0) <= int(time.time()) or not isinstance(user_id, str):
             return None
         return user_id
     except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
         return None
 
 
-def authenticate(username: str, password: str) -> Optional[Dict[str, str]]:
-    account = DEMO_ACCOUNTS.get(username)
-    if not account:
+def authenticate(username: str, password: str) -> Optional[Dict[str, Any]]:
+    account = db.get_user(username)
+    if not account or not verify_password(password, account["password_hash"]):
         return None
-    candidate_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    if not hmac.compare_digest(account["password_hash"], candidate_hash):
-        return None
-    return {"user_id": username, "display_name": account["display_name"]}
+    return {
+        "user_id": account["username"],
+        "display_name": account["full_name"],
+        "role": account["role"],
+        "hospital": account.get("hospital"),
+        "department": account.get("department"),
+        "geniffy_space_id": account["geniffy_space_id"],
+    }
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=64
+    )
+    return "scrypt${}${}".format(
+        base64.urlsafe_b64encode(salt).decode("ascii"),
+        base64.urlsafe_b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    try:
+        algorithm, salt_text, digest_text = encoded_hash.split("$", 2)
+        if algorithm != "scrypt":
+            return False
+        salt = base64.urlsafe_b64decode(salt_text.encode("ascii"))
+        expected = base64.urlsafe_b64decode(digest_text.encode("ascii"))
+        actual = hashlib.scrypt(
+            password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=len(expected)
+        )
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
 
 
 def current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer),
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     user_id = verify_token(credentials.credentials) if credentials else None
-    if not user_id:
+    account = db.get_user(user_id) if user_id else None
+    if not account:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sign in again to continue.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return {"user_id": user_id, "display_name": DEMO_ACCOUNTS[user_id]["display_name"]}
+    return {
+        "user_id": account["username"],
+        "display_name": account["full_name"],
+        "role": account["role"],
+        "hospital": account.get("hospital"),
+        "department": account.get("department"),
+        "geniffy_space_id": account["geniffy_space_id"],
+    }
