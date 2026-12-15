@@ -5,12 +5,18 @@ from main import app
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
+DEMO_PHONES = {
+    "rahul_das": "9000000001",
+    "anita_roy": "9000000002",
+    "dr_burdwan": "9000000011",
+    "dr_sskm": "9000000012",
+}
 
 
 def _token(username, password="demo123"):
     response = client.post(
         "/api/auth/login",
-        json={"username": username, "password": password},
+        json={"phone": DEMO_PHONES.get(username, username), "password": password},
     )
     assert response.status_code == 200
     return response.json()["access_token"]
@@ -20,8 +26,8 @@ def test_registration_and_login_use_persisted_role():
     response = client.post(
         "/api/auth/register",
         json={
-            "username": "new_patient",
             "full_name": "New Patient",
+            "phone": "9000000099",
             "password": "secure-demo-password",
             "role": "patient",
         },
@@ -98,15 +104,45 @@ def test_doctor_completion_saves_patient_memory_before_marking_complete(monkeypa
         headers={"Authorization": "Bearer {}".format(_token("dr_burdwan"))},
         json={
             "consent": True,
-            "visit_notes": "Patient reviewed.",
-            "prescribed_meds": ["Example medicine"],
+            "doctor_notes": "Patient reviewed.",
+            "medicines": [
+                {
+                    "name": "Example medicine",
+                    "dose": "500 mg",
+                    "timing": "twice daily",
+                    "duration": "5 days",
+                }
+            ],
             "allergies": ["Latex"],
+            "tests_ordered": True,
+            "ordered_tests": [{"name": "CBC", "instructions": "Fasting not required"}],
+            "referred": True,
+            "referral_hospital": "SSKM Hospital Kolkata",
+            "referral_department": "Pulmonology",
+            "referral_reason": "Persistent respiratory symptoms.",
         },
     )
     assert response.status_code == 200
-    assert response.json()["appointment"]["status"] == "completed"
-    assert saved[0][0] == "user_anita_roy"
+    result = response.json()["appointment"]
+    assert result["status"] == "completed"
+    assert result["prescription_medicines"] == [
+        {
+            "name": "Example medicine",
+            "dose": "500 mg",
+            "timing": "twice daily",
+            "duration": "5 days",
+        }
+    ]
+    assert result["tests_ordered"] is True
+    assert result["ordered_tests"] == [
+        {"name": "CBC", "instructions": "Fasting not required"}
+    ]
+    assert result["referred"] is True
+    assert result["referral_hospital"] == "SSKM Hospital Kolkata"
+    assert result["completed_by_doctor"] == "dr_burdwan"
+    assert saved[0][0] == "phone_9000000002"
     assert "Example medicine" in saved[0][1]
+    assert "Persistent respiratory symptoms" in saved[0][1]
 
 
 def test_doctor_brief_uses_the_selected_patients_geniffy_space(monkeypatch):
@@ -174,7 +210,7 @@ def test_doctor_can_complete_a_visit_with_an_uploaded_report(monkeypatch):
         files={"file": ("report.png", b"sample image", "image/png")},
     )
     assert response.status_code == 200
-    assert "Report medicine (as written)" in saved[0]
+    assert "Medicine: Report medicine; dose: as written" in saved[0]
     assert "CBC" in saved[0]
 
 

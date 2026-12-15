@@ -19,19 +19,20 @@ const DEPARTMENTS = [
   "Dermatology", "Gastroenterology",
 ];
 const DEMO_ACCOUNTS = [
-  { role: "patient", username: "rahul_das", name: "Rahul Das" },
-  { role: "patient", username: "anita_roy", name: "Anita Roy" },
-  { role: "doctor", username: "dr_burdwan", name: "Dr. Sen" },
-  { role: "doctor", username: "dr_sskm", name: "Dr. Chatterjee" },
+  { role: "patient", phone: "9000000001", name: "Rahul Das" },
+  { role: "doctor", phone: "9000000011", name: "Dr. Sen · Burdwan" },
+  { role: "doctor", phone: "9000000012", name: "Dr. Chatterjee · SSKM" },
 ];
+const STANDARD_TESTS = ["CBC", "Blood Sugar", "ECG", "Chest X-Ray"];
 const TEXT = {
   en: {
     tagline: "Care, carried forward", title: "The next hospital shouldn't start from zero.",
     intro: "OPD booking and patient-controlled clinical continuity, in one place.",
-    signIn: "Sign in", create: "Create account", username: "Username", fullName: "Full name",
+    signIn: "Sign in", create: "Create account", phone: "Phone number", fullName: "Full name",
+    doctorRegNo: "Doctor registration number", adminCode: "Doctor verification code",
     password: "Password", role: "I am a", patient: "Patient", doctor: "Doctor",
     hospital: "Hospital", department: "Department", continue: "Continue securely",
-    register: "Create account", demo: "Demo accounts · password: demo123",
+    register: "Create account", demo: "Demo sign-in · password: demo123",
     language: "বাংলা", signOut: "Sign out", triageTitle: "AI symptom triage & OPD booking",
     symptoms: "Describe your symptoms", symptomHint: "English or বাংলা",
     findDepartment: "Find OPD department", recommended: "Recommended department",
@@ -46,7 +47,18 @@ const TEXT = {
     brief: "30-second Geniffy brief", allergies: "Allergies", meds: "Active medications",
     labs: "Recent labs", safety: "Safety checks", redCheck: "Recorded allergies — verify before care.",
     amberCheck: "Confirm allergy and medication details with the patient.",
-    visitNotes: "Visit notes", prescribedMeds: "Prescribed medicines (one per line)",
+    visitNotes: "Doctor notes", prescribedMeds: "Structured digital prescription",
+    medicine: "Medicine", medicineName: "Medicine name", dose: "Dose",
+    timing: "Timing / frequency", duration: "Duration", addMedicine: "Check & add medicine",
+    remove: "Remove", testsOrdered: "Order diagnostic tests", orderedTests: "Tests checklist",
+    testInstructions: "Instructions / notes", customTest: "Custom test name",
+    addTest: "Check & add custom test", referred: "Refer to another department / hospital",
+    referralHospital: "Target hospital", referralDepartment: "Target department",
+    referralReason: "Referral reason", reviewCheck: "Geniffy safety check",
+    addAfterReview: "Add after reviewing warning", cancelReview: "Cancel",
+    prescriptionCard: "Digital prescription & care card", testChecklist: "Patient test checklist",
+    referralBanner: "Referral", bookReferred: "Book referred OPD",
+    noPrescription: "No prescription details recorded.", noTests: "No tests ordered.",
     report: "Prescription or lab report", completeVisit: "Save to Geniffy & complete visit",
     consent: "I confirm the patient agreed to save these visit facts to their Geniffy history.",
     saved: "Visit saved to Geniffy and marked completed.", loading: "Loading…",
@@ -59,11 +71,12 @@ const TEXT = {
   bn: {
     tagline: "চিকিৎসার ধারাবাহিকতা", title: "নতুন হাসপাতালে যেন আবার শূন্য থেকে শুরু না হয়।",
     intro: "OPD বুকিং এবং রোগী-নিয়ন্ত্রিত চিকিৎসার ধারাবাহিকতা—এক জায়গায়।",
-    signIn: "সাইন ইন", create: "অ্যাকাউন্ট তৈরি", username: "ব্যবহারকারীর নাম",
+    signIn: "সাইন ইন", create: "অ্যাকাউন্ট তৈরি", phone: "ফোন নম্বর",
     fullName: "পুরো নাম", password: "পাসওয়ার্ড", role: "আমি একজন",
+    doctorRegNo: "চিকিৎসকের নিবন্ধন নম্বর", adminCode: "চিকিৎসক যাচাইকরণ কোড",
     patient: "রোগী", doctor: "চিকিৎসক", hospital: "হাসপাতাল", department: "বিভাগ",
     continue: "নিরাপদে এগিয়ে যান", register: "অ্যাকাউন্ট তৈরি",
-    demo: "ডেমো অ্যাকাউন্ট · পাসওয়ার্ড: demo123", language: "English",
+    demo: "ডেমো সাইন-ইন · পাসওয়ার্ড: demo123", language: "English",
     signOut: "সাইন আউট", triageTitle: "AI উপসর্গ যাচাই ও OPD বুকিং",
     symptoms: "আপনার উপসর্গ লিখুন", symptomHint: "English অথবা বাংলা",
     findDepartment: "OPD বিভাগ খুঁজুন", recommended: "প্রস্তাবিত বিভাগ",
@@ -79,7 +92,19 @@ const TEXT = {
     meds: "চলমান ওষুধ", labs: "সাম্প্রতিক ল্যাব", safety: "নিরাপত্তা যাচাই",
     redCheck: "নথিভুক্ত অ্যালার্জি — চিকিৎসার আগে যাচাই করুন।",
     amberCheck: "রোগীর সঙ্গে অ্যালার্জি ও ওষুধের তথ্য নিশ্চিত করুন।",
-    visitNotes: "ভিজিটের নোট", prescribedMeds: "প্রেসক্রাইব করা ওষুধ (প্রতি লাইনে একটি)",
+    visitNotes: "চিকিৎসকের নোট", prescribedMeds: "ডিজিটাল প্রেসক্রিপশন",
+    medicine: "ওষুধ", medicineName: "ওষুধের নাম", dose: "ডোজ",
+    timing: "সময় / ব্যবধান", duration: "সময়কাল", addMedicine: "যাচাই করে ওষুধ যোগ করুন",
+    remove: "সরান", testsOrdered: "ডায়াগনস্টিক পরীক্ষা দিন", orderedTests: "পরীক্ষার তালিকা",
+    testInstructions: "নির্দেশ / নোট", customTest: "নিজস্ব পরীক্ষার নাম",
+    addTest: "যাচাই করে নিজস্ব পরীক্ষা যোগ করুন", referred: "অন্য বিভাগ / হাসপাতালে রেফার করুন",
+    referralHospital: "লক্ষ্য হাসপাতাল", referralDepartment: "লক্ষ্য বিভাগ",
+    referralReason: "রেফারের কারণ", reviewCheck: "Geniffy নিরাপত্তা যাচাই",
+    addAfterReview: "সতর্কতা পর্যালোচনা করে যোগ করুন", cancelReview: "বাতিল",
+    prescriptionCard: "ডিজিটাল প্রেসক্রিপশন ও কেয়ার কার্ড",
+    testChecklist: "রোগীর পরীক্ষা তালিকা", referralBanner: "রেফারেল",
+    bookReferred: "রেফার করা OPD বুক করুন", noPrescription: "প্রেসক্রিপশনের তথ্য নেই।",
+    noTests: "কোনো পরীক্ষা দেওয়া হয়নি।",
     report: "প্রেসক্রিপশন বা ল্যাব রিপোর্ট", completeVisit: "Geniffy-তে সংরক্ষণ ও ভিজিট সম্পন্ন",
     consent: "রোগী এই তথ্য Geniffy-তে সংরক্ষণে সম্মতি দিয়েছেন বলে নিশ্চিত করছি।",
     saved: "ভিজিট Geniffy-তে সংরক্ষিত এবং সম্পন্ন হয়েছে।", loading: "লোড হচ্ছে…",
@@ -101,8 +126,9 @@ export default function App() {
   const [language, setLanguage] = useState("en");
   const [authMode, setAuthMode] = useState("signin");
   const [form, setForm] = useState({
-    username: "rahul_das", password: "demo123", full_name: "",
+    phone: "9000000001", password: "demo123", full_name: "",
     role: "patient", hospital: HOSPITALS[0], department: DEPARTMENTS[0],
+    doctor_reg_no: "", admin_code: "",
   });
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
@@ -116,7 +142,17 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [brief, setBrief] = useState(null);
   const [visitNotes, setVisitNotes] = useState("");
-  const [prescribedMeds, setPrescribedMeds] = useState("");
+  const [medicines, setMedicines] = useState([]);
+  const [medicineDraft, setMedicineDraft] = useState({ name: "", dose: "", timing: "", duration: "" });
+  const [orderedTests, setOrderedTests] = useState([]);
+  const [testDraft, setTestDraft] = useState({ name: "", instructions: "" });
+  const [testsOrdered, setTestsOrdered] = useState(false);
+  const [referred, setReferred] = useState(false);
+  const [referralHospital, setReferralHospital] = useState(HOSPITALS[0]);
+  const [referralDepartment, setReferralDepartment] = useState(DEPARTMENTS[0]);
+  const [referralReason, setReferralReason] = useState("");
+  const [pendingSafetyAdd, setPendingSafetyAdd] = useState(null);
+  const [safetyReview, setSafetyReview] = useState(null);
   const [allergies, setAllergies] = useState("");
   const [report, setReport] = useState(null);
   const [consent, setConsent] = useState(false);
@@ -184,11 +220,14 @@ export default function App() {
     try {
       const path = authMode === "signin" ? "/api/auth/login" : "/api/auth/register";
       const payload = authMode === "signin"
-        ? { username: form.username, password: form.password }
+        ? { phone: form.phone, password: form.password }
         : {
-          username: form.username, password: form.password, full_name: form.full_name,
-          role: form.role, hospital: form.role === "doctor" ? form.hospital : null,
-          department: form.role === "doctor" ? form.department : null,
+          phone: form.phone, password: form.password, full_name: form.full_name,
+          role: form.role,
+          ...(form.role === "doctor" ? {
+            hospital: form.hospital, department: form.department,
+            doctor_reg_no: form.doctor_reg_no, admin_code: form.admin_code,
+          } : {}),
         };
       const data = await request(path, { method: "POST", body: JSON.stringify(payload) });
       acceptSession(data);
@@ -253,6 +292,20 @@ export default function App() {
   async function openPatient(appointment) {
     setSelected(appointment);
     setBrief(null);
+    setVisitNotes("");
+    setMedicines([]);
+    setMedicineDraft({ name: "", dose: "", timing: "", duration: "" });
+    setOrderedTests([]);
+    setTestDraft({ name: "", instructions: "" });
+    setTestsOrdered(false);
+    setReferred(false);
+    setReferralHospital(appointment.hospital);
+    setReferralDepartment(appointment.department);
+    setReferralReason("");
+    setAllergies("");
+    setPendingSafetyAdd(null);
+    setSafetyReview(null);
+    setConsent(false);
     setBusy("brief");
     try {
       const data = await request("/api/brief", {
@@ -270,13 +323,85 @@ export default function App() {
     }
   }
 
+  async function checkAndAdd(kind, value) {
+    if (!selected || !value.name.trim()) return setToast(t.invalid);
+    setBusy(kind === "medicine" ? "medicine-check" : "test-check");
+    setSafetyReview(null);
+    try {
+      const result = await request("/api/check", {
+        method: "POST",
+        body: JSON.stringify({
+          proposal: value.name, kind, reason: selected.symptoms_raw, language,
+          patient_username: selected.patient_username, appointment_id: selected.id,
+        }),
+      });
+      if (result.alerts?.length || !result.safe_to_proceed) {
+        setSafetyReview(result);
+        setPendingSafetyAdd({ kind, value });
+      } else {
+        addCheckedItem(kind, value);
+      }
+    } catch (error) {
+      setToast(error.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function addCheckedItem(kind, value) {
+    if (kind === "medicine") {
+      setMedicines((current) => [...current, value]);
+      setMedicineDraft({ name: "", dose: "", timing: "", duration: "" });
+    } else {
+      setOrderedTests((current) => (
+        current.some((item) => item.name.toLowerCase() === value.name.toLowerCase())
+          ? current
+          : [...current, value]
+      ));
+      setTestsOrdered(true);
+      setTestDraft({ name: "", instructions: "" });
+    }
+    setPendingSafetyAdd(null);
+    setSafetyReview(null);
+  }
+
+  async function bookReferral(appointment) {
+    setBusy("referral");
+    try {
+      await request("/api/appointments", {
+        method: "POST",
+        body: JSON.stringify({
+          hospital: appointment.referral_hospital,
+          department: appointment.referral_department,
+          symptoms_raw: appointment.symptoms_raw || appointment.referral_reason,
+          extracted_keywords: appointment.extracted_keywords || [],
+          triage_summary: `Referral: ${appointment.referral_reason} (from ${appointment.hospital}, ${appointment.department})`,
+        }),
+      });
+      setHospital(appointment.referral_hospital);
+      setDepartment(appointment.referral_department);
+      setToast(language === "bn" ? "রেফার করা OPD বুক হয়েছে।" : "Referred OPD booked.");
+      await loadAppointments();
+    } catch (error) {
+      setToast(error.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function completeVisit(event) {
     event.preventDefault();
     if (!selected || !consent) return setToast(t.invalid);
     const body = new FormData();
     body.append("consent", "true");
-    body.append("visit_notes", visitNotes);
-    body.append("prescribed_meds", JSON.stringify(splitList(prescribedMeds)));
+    body.append("doctor_notes", visitNotes);
+    body.append("medicines", JSON.stringify(medicines));
+    body.append("tests_ordered", String(testsOrdered));
+    body.append("ordered_tests", JSON.stringify(orderedTests));
+    body.append("referred", String(referred));
+    body.append("referral_hospital", referred ? referralHospital : "");
+    body.append("referral_department", referred ? referralDepartment : "");
+    body.append("referral_reason", referred ? referralReason : "");
     body.append("allergies", JSON.stringify(splitList(allergies)));
     if (report) body.append("file", report);
     setBusy("complete");
@@ -286,7 +411,12 @@ export default function App() {
       setSelected(null);
       setBrief(null);
       setVisitNotes("");
-      setPrescribedMeds("");
+      setMedicines([]);
+      setOrderedTests([]);
+      setTestsOrdered(false);
+      setReferred(false);
+      setPendingSafetyAdd(null);
+      setSafetyReview(null);
       setAllergies("");
       setReport(null);
       setConsent(false);
@@ -338,15 +468,17 @@ export default function App() {
               <label>{t.fullName}<input value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required /></label>
               <label>{t.role}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="patient">{t.patient}</option><option value="doctor">{t.doctor}</option></select></label>
               {form.role === "doctor" && <>
+                <label>{t.doctorRegNo}<input value={form.doctor_reg_no} onChange={(event) => setForm({ ...form, doctor_reg_no: event.target.value })} required /></label>
+                <label>{t.adminCode}<input type="password" autoComplete="off" value={form.admin_code} onChange={(event) => setForm({ ...form, admin_code: event.target.value })} required /></label>
                 <label>{t.hospital}<select value={form.hospital} onChange={(event) => setForm({ ...form, hospital: event.target.value })}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
                 <label>{t.department}<select value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })}>{DEPARTMENTS.map((item) => <option key={item}>{item}</option>)}</select></label>
               </>}
             </>}
-            <label>{t.username}<input autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} required /></label>
+            <label>{t.phone}<input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} required /></label>
             <label>{t.password}<input type="password" autoComplete={authMode === "signin" ? "current-password" : "new-password"} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required minLength={authMode === "create" ? 8 : 1} /></label>
             <button className="button primary full" disabled={busy === "auth"}>{busy === "auth" ? <LoaderCircle className="spin" size={17} /> : null}{authMode === "signin" ? t.continue : t.register}</button>
             <p className="demo-hint">{t.demo}</p>
-            <div className="demo-account-list">{DEMO_ACCOUNTS.map((account) => <button type="button" key={account.username} onClick={() => setForm({ ...form, username: account.username, password: "demo123" })}><b>{account.name}</b><span>{account.role === "patient" ? t.patient : t.doctor}</span></button>)}</div>
+            <div className="demo-account-list">{DEMO_ACCOUNTS.map((account) => <button type="button" key={account.phone} onClick={() => { setAuthMode("signin"); setForm({ ...form, phone: account.phone, password: "demo123" }); }}><b>{account.phone}</b><span>{account.name}</span></button>)}</div>
             <p className="safety-note"><ShieldCheck size={15} /> Demo-only accounts. Do not enter real patient data.</p>
           </form>
         </section>
@@ -385,7 +517,7 @@ export default function App() {
             </section>
             <section className="content-card">
               <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
-              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} />)}</div> : <EmptyState text={t.noBookings} />}
+              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} busy={busy} />)}</div> : <EmptyState text={t.noBookings} />}
             </section>
             <section className="content-card memory-card">
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
@@ -415,11 +547,57 @@ export default function App() {
                   <form className="complete-form" onSubmit={completeVisit}>
                     <h3>{language === "bn" ? "চিকিৎসা চালিয়ে যান" : "Continue care"}</h3>
                     <label className="field">{t.visitNotes}<textarea rows="3" value={visitNotes} onChange={(event) => setVisitNotes(event.target.value)} /></label>
-                    <label className="field">{t.prescribedMeds}<textarea rows="3" value={prescribedMeds} onChange={(event) => setPrescribedMeds(event.target.value)} /></label>
+                    <section className="structured-editor">
+                      <h4>{t.prescribedMeds}</h4>
+                      <div className="structured-fields medicine-fields">
+                        <label className="field">{t.medicineName}<input value={medicineDraft.name} onChange={(event) => setMedicineDraft({ ...medicineDraft, name: event.target.value })} /></label>
+                        <label className="field">{t.dose}<input value={medicineDraft.dose} onChange={(event) => setMedicineDraft({ ...medicineDraft, dose: event.target.value })} /></label>
+                        <label className="field">{t.timing}<input value={medicineDraft.timing} onChange={(event) => setMedicineDraft({ ...medicineDraft, timing: event.target.value })} /></label>
+                        <label className="field">{t.duration}<input value={medicineDraft.duration} onChange={(event) => setMedicineDraft({ ...medicineDraft, duration: event.target.value })} /></label>
+                      </div>
+                      <button type="button" className="button secondary" onClick={() => checkAndAdd("medicine", medicineDraft)} disabled={busy === "medicine-check" || !medicineDraft.name.trim()}>
+                        {busy === "medicine-check" ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}{t.addMedicine}
+                      </button>
+                      {medicines.length > 0 && <div className="structured-list">{medicines.map((item, index) => <div className="structured-row" key={`${item.name}-${index}`}><span><b>{item.name}</b><small>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</small></span><button type="button" className="text-button" onClick={() => setMedicines(medicines.filter((_, itemIndex) => itemIndex !== index))}>{t.remove}</button></div>)}</div>}
+                    </section>
+                    {safetyReview && <div className="review-result has-alert">
+                      <b>{t.reviewCheck}</b>
+                      {safetyReview.alerts?.length ? safetyReview.alerts.map((alert, index) => <div className={`clash-alert ${alert.severity === "red" ? "red" : "amber"}`} key={`${alert.title}-${index}`}><strong>{alert.title}</strong><span>{alert.detail}</span></div>) : <p className="review-rationale">{safetyReview.rationale || t.amberCheck}</p>}
+                      {pendingSafetyAdd && <div className="continue-save"><button type="button" className="button secondary" onClick={() => { setPendingSafetyAdd(null); setSafetyReview(null); }}>{t.cancelReview}</button><button type="button" className="button primary" onClick={() => addCheckedItem(pendingSafetyAdd.kind, pendingSafetyAdd.value)}>{t.addAfterReview}</button></div>}
+                    </div>}
+                    <section className="structured-editor">
+                      <label className="consent-box compact"><input type="checkbox" checked={testsOrdered} onChange={(event) => { setTestsOrdered(event.target.checked); if (!event.target.checked) setOrderedTests([]); }} /><span className="checkmark">✓</span><span>{t.testsOrdered}</span></label>
+                      {testsOrdered && <>
+                        <h4>{t.orderedTests}</h4>
+                        <div className="test-checklist">{STANDARD_TESTS.map((name) => {
+                          const checked = orderedTests.some((item) => item.name === name);
+                          return <label className="test-check-item" key={name}><input type="checkbox" checked={checked} disabled={busy === "test-check"} onChange={(event) => {
+                            if (event.target.checked) checkAndAdd("test", { name, instructions: "" });
+                            else setOrderedTests(orderedTests.filter((item) => item.name !== name));
+                          }} /><span>{name}</span></label>;
+                        })}</div>
+                        <div className="structured-fields test-fields">
+                          <label className="field">{t.customTest}<input value={testDraft.name} onChange={(event) => setTestDraft({ ...testDraft, name: event.target.value })} /></label>
+                          <label className="field">{t.testInstructions}<input value={testDraft.instructions} onChange={(event) => setTestDraft({ ...testDraft, instructions: event.target.value })} /></label>
+                        </div>
+                        <button type="button" className="button secondary" onClick={() => checkAndAdd("test", testDraft)} disabled={busy === "test-check" || !testDraft.name.trim()}>
+                          {busy === "test-check" ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}{t.addTest}
+                        </button>
+                        {orderedTests.length > 0 && <div className="structured-list">{orderedTests.map((item, index) => <div className="structured-row" key={`${item.name}-${index}`}><span><b>{item.name}</b><small>{item.instructions}</small></span><button type="button" className="text-button" onClick={() => setOrderedTests(orderedTests.filter((_, itemIndex) => itemIndex !== index))}>{t.remove}</button></div>)}</div>}
+                      </>}
+                    </section>
+                    <section className="structured-editor">
+                      <label className="consent-box compact"><input type="checkbox" checked={referred} onChange={(event) => setReferred(event.target.checked)} /><span className="checkmark">✓</span><span>{t.referred}</span></label>
+                      {referred && <div className="structured-fields referral-fields">
+                        <label className="field">{t.referralHospital}<select value={referralHospital} onChange={(event) => setReferralHospital(event.target.value)}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
+                        <label className="field">{t.referralDepartment}<select value={referralDepartment} onChange={(event) => setReferralDepartment(event.target.value)}>{DEPARTMENTS.map((item) => <option key={item}>{item}</option>)}</select></label>
+                        <label className="field wide">{t.referralReason}<textarea rows="2" value={referralReason} onChange={(event) => setReferralReason(event.target.value)} required={referred} /></label>
+                      </div>}
+                    </section>
                     <label className="field">{t.allergies}<input value={allergies} onChange={(event) => setAllergies(event.target.value)} placeholder="Separate with commas" /></label>
                     <label className="field report-picker">{t.report}<span className="button secondary"><Upload size={15} />{report?.name || (language === "bn" ? "রিপোর্ট আপলোড করুন" : "Upload report")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setReport(event.target.files?.[0] || null)} /></span></label>
                     <label className="consent-box"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} /><span className="checkmark">✓</span><span>{t.consent}</span></label>
-                    <button className="button primary" disabled={busy === "complete" || !consent}>{busy === "complete" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.completeVisit}</button>
+                    <button className="button primary" disabled={busy === "complete" || !consent || (testsOrdered && !orderedTests.length) || (referred && !referralReason.trim())}>{busy === "complete" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.completeVisit}</button>
                   </form>
                 </>}
               </>}
@@ -437,8 +615,44 @@ function SectionTitle({ icon, title }) {
   return <div className="section-head"><div className="head-icon teal">{icon}</div><div><h2>{title}</h2></div></div>;
 }
 
-function AppointmentCard({ appointment, t }) {
-  return <article className="appointment-card"><div className="appointment-heading"><b>{appointment.hospital}</b><span className={`status-pill ${appointment.status}`}>{appointment.status === "completed" ? t.completed : t.upcoming}</span></div><p>{appointment.department} · {new Date(appointment.created_at).toLocaleString()}</p><div className="keyword-list">{(appointment.extracted_keywords || []).map((word) => <span key={word}>{word}</span>)}</div><small>{t.symptomsCol}: {appointment.symptoms_raw}</small></article>;
+function AppointmentCard({ appointment, t, onBookReferred, busy }) {
+  const medicines = appointment.prescription_medicines || [];
+  const tests = appointment.ordered_tests || [];
+  return (
+    <article className="appointment-card">
+      <div className="appointment-heading">
+        <b>{appointment.hospital}</b>
+        <span className={`status-pill ${appointment.status}`}>{appointment.status === "completed" ? t.completed : t.upcoming}</span>
+      </div>
+      <p>{appointment.department} · {new Date(appointment.created_at).toLocaleString()}</p>
+      <div className="keyword-list">{(appointment.extracted_keywords || []).map((word) => <span key={word}>{word}</span>)}</div>
+      <small>{t.symptomsCol}: {appointment.symptoms_raw}</small>
+      {appointment.status === "completed" && <div className="care-card">
+        <h3>{t.prescriptionCard}</h3>
+        <h4>{t.prescribedMeds}</h4>
+        {medicines.length ? <ul className="care-medicine-list">{medicines.map((item, index) => <li key={`${item.name}-${index}`}><b>{item.name}</b><span>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="empty-note">{t.noPrescription}</p>}
+        {appointment.tests_ordered && <section className="patient-tests"><h4>{t.testChecklist}</h4>{tests.length ? <CareTestChecklist tests={tests} /> : <p className="empty-note">{t.noTests}</p>}</section>}
+        {appointment.referred && <div className="referral-banner">
+          <div><b>{t.referralBanner}: {appointment.referral_hospital} · {appointment.referral_department}</b><p>{appointment.referral_reason}</p></div>
+          <button className="button primary" onClick={() => onBookReferred(appointment)} disabled={busy === "referral"}>{busy === "referral" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />}{t.bookReferred}</button>
+        </div>}
+      </div>}
+    </article>
+  );
+}
+
+function CareTestChecklist({ tests }) {
+  const [checked, setChecked] = useState([]);
+  return <div className="patient-test-list">{tests.map((test, index) => (
+    <label key={`${test.name}-${index}`} className={checked.includes(index) ? "checked" : ""}>
+      <input type="checkbox" checked={checked.includes(index)} onChange={(event) => {
+        setChecked((current) => event.target.checked
+          ? [...current, index]
+          : current.filter((item) => item !== index));
+      }} />
+      <span><b>{test.name}</b>{test.instructions && <small>{test.instructions}</small>}</span>
+    </label>
+  ))}</div>;
 }
 
 function BriefPanel({ title, values, empty }) {

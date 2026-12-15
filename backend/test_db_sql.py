@@ -68,7 +68,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
 
     created_user = db.create_user(
         "sample_patient", "Sample Patient", "scrypt$hash", "patient", None, None,
-        "user_sample_patient",
+        "9000000000", None, "phone_9000000000",
     )
     created_appointment = db.create_appointment(
         {
@@ -88,7 +88,20 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         hospital="Burdwan District Hospital",
         status="booked",
     )
-    assert db.complete_appointment(7)["status"] == "booked"
+    assert db.complete_appointment(
+        7,
+        {
+            "prescription_medicines": "[]",
+            "tests_ordered": False,
+            "ordered_tests": "[]",
+            "referred": False,
+            "referral_hospital": None,
+            "referral_department": None,
+            "referral_reason": None,
+            "doctor_notes": None,
+            "completed_by_doctor": "phone_9000000011",
+        },
+    )["status"] == "booked"
     assert created_user["id"] == 3
     assert created_appointment["id"] == 7
     assert len(executed) == 9

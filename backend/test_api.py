@@ -6,12 +6,18 @@ import main
 from main import app
 
 client = TestClient(app)
+DEMO_PHONES = {
+    "rahul_das": "9000000001",
+    "anita_roy": "9000000002",
+    "dr_burdwan": "9000000011",
+    "dr_sskm": "9000000012",
+}
 
 
-def _token(username="rahul_das", password="demo123"):
+def _token(identity="rahul_das", password="demo123"):
     response = client.post(
         "/api/auth/login",
-        json={"username": username, "password": password},
+        json={"phone": DEMO_PHONES.get(identity, identity), "password": password},
     )
     assert response.status_code == 200
     return response.json()["access_token"]
@@ -30,7 +36,7 @@ def test_login_issues_identity_bound_to_verified_token():
 def test_invalid_credentials_are_rejected():
     response = client.post(
         "/api/auth/login",
-        json={"username": "rahul_das", "password": "not-the-demo-password"},
+        json={"phone": "9000000001", "password": "not-the-demo-password"},
     )
     assert response.status_code == 401
 

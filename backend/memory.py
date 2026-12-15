@@ -52,7 +52,11 @@ def _call(operation: str, callback: Any) -> Any:
 
 
 def space_for(user_id: str) -> Any:
-    space_name = user_id if user_id.startswith("user_") else "user_{}".format(user_id)
+    space_name = (
+        user_id
+        if user_id.startswith(("user_", "phone_"))
+        else "user_{}".format(user_id)
+    )
     patient_memory = _call("space lookup", lambda: _ready_client().space(space_name))
     with _identity_lock:
         if space_name not in _identified_spaces:
@@ -150,7 +154,11 @@ def correct_medication(user_id: str, medication: str, corrected_text: str) -> An
 
 
 def forget(user_id: str) -> Any:
-    space_name = "user_{}".format(user_id)
+    space_name = (
+        user_id
+        if user_id.startswith(("user_", "phone_"))
+        else "user_{}".format(user_id)
+    )
     result = _call("forget space", lambda: _ready_client().forget_space(space_name))
     with _identity_lock:
         _identified_spaces.discard(space_name)

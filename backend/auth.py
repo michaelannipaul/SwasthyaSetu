@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
 from typing import Any, Dict, Optional
@@ -54,8 +55,25 @@ def verify_token(token: str) -> Optional[str]:
         return None
 
 
-def authenticate(username: str, password: str) -> Optional[Dict[str, Any]]:
-    account = db.get_user(username)
+def normalize_phone_number(phone: str) -> str:
+    normalized = re.sub(r"[\s-]", "", phone.strip())
+    if normalized.startswith("+"):
+        normalized = normalized[1:]
+    if not re.fullmatch(r"[0-9]+", normalized):
+        raise ValueError("Enter a valid 10-digit phone number.")
+    if len(normalized) == 12 and normalized.startswith("91"):
+        normalized = normalized[2:]
+    if len(normalized) != 10:
+        raise ValueError("Enter a valid 10-digit phone number.")
+    return normalized
+
+
+def authenticate(phone: str, password: str) -> Optional[Dict[str, Any]]:
+    try:
+        normalized_phone = normalize_phone_number(phone)
+    except ValueError:
+        return None
+    account = db.get_user_by_phone(normalized_phone)
     if not account or not verify_password(password, account["password_hash"]):
         return None
     return {

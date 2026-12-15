@@ -17,7 +17,13 @@ load_dotenv(Path(__file__).with_name(".env"))
 
 import ai  # noqa: E402
 import db  # noqa: E402
-from auth import authenticate, current_user, hash_password, issue_token  # noqa: E402
+from auth import (  # noqa: E402
+    authenticate,
+    current_user,
+    hash_password,
+    issue_token,
+    normalize_phone_number,
+)
 from memory import (  # noqa: E402
     MemoryServiceError,
     correct_medication,
@@ -56,24 +62,33 @@ DEPARTMENTS = list(ai.OPD_DEPARTMENTS)
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=80)
+    phone: str = Field(min_length=1, max_length=30)
     password: str = Field(min_length=1, max_length=200)
 
 
 class RegisterRequest(BaseModel):
-    username: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9_.-]+$")
     full_name: str = Field(min_length=2, max_length=160)
+    phone: str = Field(min_length=1, max_length=30)
     password: str = Field(min_length=8, max_length=200)
     role: Literal["patient", "doctor"]
     hospital: Optional[str] = Field(default=None, max_length=200)
     department: Optional[str] = Field(default=None, max_length=100)
+    doctor_reg_no: Optional[str] = Field(default=None, max_length=100)
+    admin_code: Optional[str] = Field(default=None, max_length=200)
 
     @model_validator(mode="after")
     def doctor_requires_clinic(self) -> "RegisterRequest":
-        if self.role == "doctor" and (not self.hospital or not self.department):
-            raise ValueError("Doctors must provide a hospital and department.")
-        if self.role == "patient" and (self.hospital or self.department):
-            raise ValueError("Patient accounts cannot specify a hospital or department.")
+        if self.role == "doctor" and (
+            not all(
+                value and value.strip()
+                for value in (self.hospital, self.department, self.doctor_reg_no)
+            )
+        ):
+            raise ValueError("Doctors must provide registration number, hospital, and department.")
+        if self.role == "patient" and (
+            self.hospital or self.department or self.doctor_reg_no
+        ):
+            raise ValueError("Patient accounts cannot specify doctor details.")
         return self
 
 
@@ -90,12 +105,67 @@ class AppointmentRequest(BaseModel):
     triage_summary: str = Field(min_length=1, max_length=1000)
 
 
+class PrescriptionMedicine(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    dose: str = Field(default="", max_length=200)
+    timing: str = Field(default="", max_length=200)
+    duration: str = Field(default="", max_length=200)
+
+    @model_validator(mode="before")
+    @classmethod
+    def parse_line(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        parts = [part.strip() for part in value.split("|")]
+        return {
+            "name": parts[0] if parts else "",
+            "dose": parts[1] if len(parts) > 1 else "",
+            "timing": parts[2] if len(parts) > 2 else "",
+            "duration": parts[3] if len(parts) > 3 else "",
+        }
+
+
+class OrderedTest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    instructions: str = Field(default="", max_length=500)
+
+    @model_validator(mode="before")
+    @classmethod
+    def parse_line(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        parts = [part.strip() for part in value.split("|", 1)]
+        return {"name": parts[0], "instructions": parts[1] if len(parts) > 1 else ""}
+
+
 class CompleteAppointmentRequest(BaseModel):
     consent: bool
+    doctor_notes: str = Field(default="", max_length=4000)
     visit_notes: str = Field(default="", max_length=4000)
+    medicines: List[PrescriptionMedicine] = Field(default_factory=list, max_length=30)
+    tests_ordered: bool = False
+    ordered_tests: List[OrderedTest] = Field(default_factory=list, max_length=30)
+    referred: bool = False
+    referral_hospital: Optional[str] = Field(default=None, max_length=200)
+    referral_department: Optional[str] = Field(default=None, max_length=100)
+    referral_reason: Optional[str] = Field(default=None, max_length=1000)
     prescribed_meds: List[str] = Field(default_factory=list, max_length=30)
     allergies: List[str] = Field(default_factory=list, max_length=30)
     report_text: str = Field(default="", max_length=8000)
+
+    @model_validator(mode="after")
+    def validate_order_and_referral(self) -> "CompleteAppointmentRequest":
+        if self.tests_ordered and not self.ordered_tests:
+            raise ValueError("Add at least one test when tests are ordered.")
+        if self.referred and not all(
+            (
+                self.referral_hospital and self.referral_hospital.strip(),
+                self.referral_department and self.referral_department.strip(),
+                self.referral_reason and self.referral_reason.strip(),
+            )
+        ):
+            raise ValueError("A referral requires a hospital, department, and reason.")
+        return self
 
 
 class Medicine(BaseModel):
@@ -132,6 +202,8 @@ class ProposalRequest(BaseModel):
     kind: Literal["medicine", "test"]
     reason: str = Field(default="", max_length=1000)
     language: Literal["en", "bn"] = "en"
+    patient_username: Optional[str] = None
+    appointment_id: Optional[int] = None
 
 
 class ContinueRequest(ProposalRequest):
@@ -173,10 +245,13 @@ def _memory_id(user: Dict[str, Any]) -> str:
 
 def _appointment_response(appointment: Dict[str, Any]) -> Dict[str, Any]:
     result = dict(appointment)
-    try:
-        result["extracted_keywords"] = json.loads(result.get("extracted_keywords") or "[]")
-    except (TypeError, json.JSONDecodeError):
-        result["extracted_keywords"] = []
+    for field in ("extracted_keywords", "prescription_medicines", "ordered_tests"):
+        try:
+            result[field] = json.loads(result.get(field) or "[]")
+        except (TypeError, json.JSONDecodeError):
+            result[field] = []
+    result["tests_ordered"] = bool(result.get("tests_ordered"))
+    result["referred"] = bool(result.get("referred"))
     created_at = result.get("created_at")
     if hasattr(created_at, "isoformat"):
         result["created_at"] = created_at.isoformat()
@@ -198,6 +273,41 @@ def _parse_form_list(value: Any) -> List[str]:
     except json.JSONDecodeError:
         pass
     return [item.strip() for item in text.replace("\r", "\n").replace(",", "\n").split("\n") if item.strip()]
+
+
+def _parse_form_json(value: Any) -> Any:
+    if not value:
+        return []
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="Invalid structured form data.") from exc
+
+
+def _form_bool(value: Any) -> bool:
+    return str(value).strip().lower() in ("true", "1", "on", "yes")
+
+
+def _authorized_doctor_patient(
+    user: Dict[str, Any], patient_username: Optional[str], appointment_id: Optional[int]
+) -> Dict[str, Any]:
+    _require_role(user, "doctor")
+    if not patient_username or not appointment_id:
+        raise HTTPException(status_code=422, detail="Select a patient appointment first.")
+    appointment = db.get_appointment(appointment_id)
+    if (
+        not appointment
+        or appointment["patient_username"] != patient_username
+        or appointment["hospital"] != user.get("hospital")
+        or appointment["status"] != "booked"
+    ):
+        raise HTTPException(status_code=403, detail="This patient is outside your care queue.")
+    patient = db.get_user(patient_username)
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient account not found.")
+    return patient
 
 
 def _record_text(
@@ -258,7 +368,7 @@ def health() -> Dict[str, str]:
 
 @app.post("/api/auth/login")
 def login(request: LoginRequest) -> Dict[str, Any]:
-    account = authenticate(request.username.strip(), request.password)
+    account = authenticate(request.phone, request.password)
     if not account:
         raise HTTPException(status_code=401, detail="Invalid username or password.")
     return {
@@ -274,9 +384,17 @@ def login(request: LoginRequest) -> Dict[str, Any]:
 
 @app.post("/api/auth/register", status_code=201)
 def register(request: RegisterRequest) -> Dict[str, Any]:
-    username = request.username.strip().lower()
-    if db.get_user(username):
-        raise HTTPException(status_code=409, detail="That username is already registered.")
+    try:
+        phone = normalize_phone_number(request.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if request.role == "doctor" and request.admin_code != os.getenv(
+        "DOCTOR_ADMIN_CODE", "SWASTHYA-DOC-2026"
+    ):
+        raise HTTPException(status_code=403, detail="Doctor registration code is invalid.")
+    if db.get_user_by_phone(phone):
+        raise HTTPException(status_code=409, detail="That phone number is already registered.")
+    username = "phone_{}".format(phone)
     try:
         account = db.create_user(
             username=username,
@@ -285,10 +403,16 @@ def register(request: RegisterRequest) -> Dict[str, Any]:
             role=request.role,
             hospital=request.hospital.strip() if request.hospital else None,
             department=request.department.strip() if request.department else None,
-            geniffy_space_id="user_{}".format(username),
+            phone=phone,
+            doctor_reg_no=(
+                request.doctor_reg_no.strip()
+                if request.role == "doctor" and request.doctor_reg_no
+                else None
+            ),
+            geniffy_space_id="phone_{}".format(phone),
         )
     except db.UsernameAlreadyExists as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
+        raise HTTPException(status_code=409, detail="That phone number is already registered.") from exc
     return {
         "access_token": issue_token(account["username"]),
         "token_type": "bearer",
@@ -376,8 +500,16 @@ async def finish_appointment(
         form = await request.form()
         try:
             payload = CompleteAppointmentRequest(
-                consent=str(form.get("consent", "")).lower() in ("true", "1", "on"),
+                consent=_form_bool(form.get("consent")),
+                doctor_notes=str(form.get("doctor_notes") or form.get("visit_notes") or ""),
                 visit_notes=str(form.get("visit_notes") or ""),
+                medicines=_parse_form_json(form.get("medicines")),
+                tests_ordered=_form_bool(form.get("tests_ordered")),
+                ordered_tests=_parse_form_json(form.get("ordered_tests")),
+                referred=_form_bool(form.get("referred")),
+                referral_hospital=str(form.get("referral_hospital") or "") or None,
+                referral_department=str(form.get("referral_department") or "") or None,
+                referral_reason=str(form.get("referral_reason") or "") or None,
                 prescribed_meds=_parse_form_list(form.get("prescribed_meds")),
                 allergies=_parse_form_list(form.get("allergies")),
                 report_text=str(form.get("report_text") or ""),
@@ -395,6 +527,19 @@ async def finish_appointment(
 
     _require_consent(payload.consent)
     report_details = payload.report_text.strip()
+    medicines = list(payload.medicines)
+    medicines.extend(
+        PrescriptionMedicine(name=item.strip())
+        for item in payload.prescribed_meds
+        if item.strip()
+    )
+    if payload.tests_ordered and not payload.ordered_tests:
+        raise HTTPException(status_code=422, detail="Add at least one test when tests are ordered.")
+    if payload.referred:
+        if payload.referral_hospital not in HOSPITALS:
+            raise HTTPException(status_code=422, detail="Choose a supported referral hospital.")
+        if payload.referral_department not in DEPARTMENTS:
+            raise HTTPException(status_code=422, detail="Choose a supported referral department.")
     if upload:
         allowed_types = {"image/jpeg", "image/png", "image/webp"}
         if upload.content_type not in allowed_types:
@@ -419,8 +564,12 @@ async def finish_appointment(
             extracted_lines.append("Report diagnosis: {}".format(extracted["diagnosis"]))
         for item in extracted.get("medicines", []):
             if isinstance(item, dict) and item.get("name"):
-                dose = " ({})".format(item["dose"]) if item.get("dose") else ""
-                payload.prescribed_meds.append("{}{}".format(item["name"], dose))
+                medicines.append(
+                    PrescriptionMedicine(
+                        name=item["name"],
+                        dose=str(item.get("dose") or ""),
+                    )
+                )
         payload.allergies.extend(
             item for item in extracted.get("allergies", []) if isinstance(item, str)
         )
@@ -441,12 +590,41 @@ async def finish_appointment(
         "Department: {}.".format(appointment["department"]),
         "Visit date: {}.".format(appointment["created_at"]),
     ]
-    if payload.visit_notes.strip():
-        facts.append("Visit notes: {}.".format(payload.visit_notes.strip()))
-    if payload.prescribed_meds:
-        facts.append("Prescribed medicines: {}.".format("; ".join(payload.prescribed_meds)))
+    doctor_notes = (payload.doctor_notes or payload.visit_notes).strip()
+    if doctor_notes:
+        facts.append("Doctor notes: {}.".format(doctor_notes))
+    for medicine in medicines:
+        details = [
+            "Medicine: {}".format(medicine.name.strip()),
+            "dose: {}".format(medicine.dose.strip()) if medicine.dose.strip() else "",
+            "timing: {}".format(medicine.timing.strip()) if medicine.timing.strip() else "",
+            "duration: {}".format(medicine.duration.strip()) if medicine.duration.strip() else "",
+        ]
+        facts.append("; ".join(item for item in details if item))
     if payload.allergies:
         facts.append("Allergies recorded: {}.".format("; ".join(payload.allergies)))
+    if payload.tests_ordered:
+        facts.append(
+            "Diagnostic tests ordered: {}.".format(
+                "; ".join(
+                    "{}{}".format(
+                        test.name.strip(),
+                        " — {}".format(test.instructions.strip())
+                        if test.instructions.strip()
+                        else "",
+                    )
+                    for test in payload.ordered_tests
+                )
+            )
+        )
+    if payload.referred:
+        facts.append(
+            "Active referral: {} / {}. Reason: {}.".format(
+                payload.referral_hospital,
+                payload.referral_department,
+                payload.referral_reason.strip(),
+            )
+        )
     if report_details:
         facts.append("Uploaded report details reviewed for this visit: {}.".format(report_details))
     try:
@@ -457,9 +635,24 @@ async def finish_appointment(
     except MemoryServiceError as exc:
         raise _memory_failure(exc)
 
-    completed = db.complete_appointment(appointment_id)
+    completion = {
+        "prescription_medicines": json.dumps(
+            [medicine.model_dump() for medicine in medicines], ensure_ascii=False
+        ),
+        "tests_ordered": payload.tests_ordered,
+        "ordered_tests": json.dumps(
+            [test.model_dump() for test in payload.ordered_tests], ensure_ascii=False
+        ),
+        "referred": payload.referred,
+        "referral_hospital": payload.referral_hospital if payload.referred else None,
+        "referral_department": payload.referral_department if payload.referred else None,
+        "referral_reason": payload.referral_reason.strip() if payload.referred else None,
+        "doctor_notes": doctor_notes or None,
+        "completed_by_doctor": user["user_id"],
+    }
+    completed = db.complete_appointment(appointment_id, completion)
     if not completed:
-        raise HTTPException(status_code=404, detail="Appointment not found.")
+        raise HTTPException(status_code=409, detail="Appointment is no longer booked.")
     return {
         "appointment": _appointment_response(completed),
         "status": "completed",
@@ -501,21 +694,12 @@ def load_brief(
     request: BriefRequest, user: Dict[str, Any] = Depends(current_user)
 ) -> Dict[str, Any]:
     if user["role"] == "doctor":
-        if not request.patient_username or not request.appointment_id:
-            raise HTTPException(status_code=422, detail="Select a patient appointment first.")
+        patient = _authorized_doctor_patient(
+            user, request.patient_username, request.appointment_id
+        )
         appointment = db.get_appointment(request.appointment_id)
-        if (
-            not appointment
-            or appointment["patient_username"] != request.patient_username
-            or appointment["hospital"] != user.get("hospital")
-            or appointment["status"] != "booked"
-        ):
-            raise HTTPException(status_code=403, detail="This patient is outside your care queue.")
         if request.hospital != appointment["hospital"]:
             raise HTTPException(status_code=422, detail="Use the hospital on the selected appointment.")
-        patient = db.get_user(request.patient_username)
-        if not patient:
-            raise HTTPException(status_code=404, detail="Patient account not found.")
         memory_id = patient["geniffy_space_id"]
         brief_hospital = appointment["hospital"]
     else:
@@ -535,12 +719,19 @@ def load_brief(
 @app.post("/api/check-proposal")
 @app.post("/api/check")
 def check_proposal(
-    request: ProposalRequest, user: Dict[str, str] = Depends(current_user)
+    request: ProposalRequest, user: Dict[str, Any] = Depends(current_user)
 ) -> Dict[str, Any]:
-    _require_role(user, "patient")
+    if user["role"] == "doctor":
+        patient = _authorized_doctor_patient(
+            user, request.patient_username, request.appointment_id
+        )
+        memory_id = patient["geniffy_space_id"]
+    else:
+        _require_role(user, "patient")
+        memory_id = _memory_id(user)
     try:
         return ai.check_proposal(
-            _memory_id(user),
+            memory_id,
             request.proposal,
             request.kind,
             request.reason,
