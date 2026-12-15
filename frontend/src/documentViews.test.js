@@ -10,6 +10,8 @@ import { createServer } from "vite";
 
 const sourcePath = fileURLToPath(new URL("./App.jsx", import.meta.url));
 const source = await readFile(sourcePath, "utf8");
+const stylePath = fileURLToPath(new URL("./style.css", import.meta.url));
+const styles = await readFile(stylePath, "utf8");
 const traverse = babelTraverse.default || babelTraverse;
 
 test("App document handler and role views have valid bindings", () => {
@@ -71,6 +73,7 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
     server: { middlewareMode: true },
     appType: "custom",
   });
+
   try {
     const {
       AppointmentCard,
@@ -191,9 +194,8 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
 
     const roleTabLabels = {
       tabBooking: "Book OPD",
-      tabVisits: "My visits",
-      tabReports: "Lab reports",
-      tabMemory: "Memory vault",
+      tabRecords: "Prescriptions & reports",
+      tabPatientHistory: "History & memory",
       tabQueue: "OPD queue",
       tabHistory: "Patient history",
       tabCare: "Continue care",
@@ -201,7 +203,7 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       tabResult: "Enter results",
     };
     for (const [role, labels] of [
-      ["patient", ["Book OPD", "My visits", "Lab reports", "Memory vault"]],
+      ["patient", ["Book OPD", "Prescriptions &amp; reports", "History &amp; memory"]],
       ["doctor", ["OPD queue", "Patient history", "Continue care"]],
       ["nurse", ["Pathlab queue", "Enter results"]],
     ]) {
@@ -216,4 +218,11 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
   } finally {
     await vite.close();
   }
+});
+
+test("role tab layouts use the full desktop width and stack at tablet sizes", () => {
+  assert.match(styles, /\.workspace\s*\{\s*width:\s*min\(1380px,\s*95vw\)/);
+  assert.match(styles, /\.doctor-layout,\s*\.lab-workspace\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(styles, /\.booking-grid,\s*\.patient-records-grid,\s*\.patient-history-memory-grid\s*\{\s*display:\s*grid/);
+  assert.match(styles, /@media\s*\(max-width:\s*860px\)\s*\{\s*\.booking-grid,\s*\.patient-records-grid,\s*\.patient-history-memory-grid,\s*\.clinical-columns\s*\{\s*grid-template-columns:\s*1fr/);
 });

@@ -91,6 +91,13 @@ const TEXT = {
     suggestTest: "Search diagnostic test",
     suggestDisease: "Search diagnosis",
     selectSuggestion: "Choose a catalog match or keep your own text.",
+    catalogLoading: "Searching NIH NLM references…",
+    localCatalog: "Local reference",
+    nlmCatalog: "NIH NLM reference",
+    tabRecords: "Prescriptions & reports",
+    tabPatientHistory: "History & memory",
+    upcomingVisits: "Upcoming OPD visits",
+    noUpcomingVisits: "No upcoming OPD visits.",
     medicineDefaults: "Reference defaults are suggestions only. Confirm and edit every prescription.",
     catalogReference: "Illustrative reference range — verify against this laboratory's method and patient context.",
     labPanel: "Panel parameters", labSingle: "Single numeric test",
@@ -188,6 +195,13 @@ const TEXT = {
     suggestTest: "ডায়াগনস্টিক পরীক্ষা খুঁজুন",
     suggestDisease: "রোগ নির্ণয় খুঁজুন",
     selectSuggestion: "ক্যাটালগ থেকে বাছুন অথবা নিজের লেখা রাখুন।",
+    catalogLoading: "NIH NLM রেফারেন্স খোঁজা হচ্ছে…",
+    localCatalog: "স্থানীয় রেফারেন্স",
+    nlmCatalog: "NIH NLM রেফারেন্স",
+    tabRecords: "প্রেসক্রিপশন ও রিপোর্ট",
+    tabPatientHistory: "ইতিহাস ও মেমরি",
+    upcomingVisits: "আসন্ন OPD ভিজিট",
+    noUpcomingVisits: "কোনো আসন্ন OPD ভিজিট নেই।",
     medicineDefaults: "রেফারেন্স ডিফল্ট কেবল পরামর্শ। প্রেসক্রিপশনের প্রতিটি তথ্য যাচাই ও সম্পাদনা করুন।",
     catalogReference: "উদাহরণস্বরূপ রেফারেন্স সীমা—ল্যাব পদ্ধতি ও রোগীর প্রেক্ষাপটে যাচাই করুন।",
     labPanel: "প্যানেল পরিমাপ", labSingle: "একক সংখ্যাসূচক পরীক্ষা",
@@ -367,6 +381,12 @@ export default function App() {
     setMemories(data.memories || []);
   }, [request]);
 
+  const loadPatientHistory = useCallback(async () => {
+    if (profile?.role !== "patient" || !profile.phone) return;
+    const data = await request(`/api/patients/${encodeURIComponent(profile.phone)}/history`);
+    setPatientHistory(data);
+  }, [profile, request]);
+
   useEffect(() => {
     if (!token) return;
     request("/api/auth/me")
@@ -385,12 +405,13 @@ export default function App() {
       loadAppointments().catch((error) => setToast(error.message));
       loadMemories().catch((error) => setToast(error.message));
       loadPatientLabOrders().catch((error) => setToast(error.message));
+      loadPatientHistory().catch((error) => setToast(error.message));
     } else if (profile.role === "doctor") {
       loadAppointments().catch((error) => setToast(error.message));
     } else if (profile.role === "nurse") {
       loadNurseLabOrders().catch((error) => setToast(error.message));
     }
-  }, [profile, loadAppointments, loadMemories, loadPatientLabOrders, loadNurseLabOrders]);
+  }, [profile, loadAppointments, loadMemories, loadPatientLabOrders, loadPatientHistory, loadNurseLabOrders]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -921,8 +942,9 @@ export default function App() {
           t={t}
         />
         {isPatient ? (
-          <div className="patient-layout">
-            {patientTab === "booking" && <section className="content-card">
+          <div className={`patient-layout patient-tab-${patientTab}`}>
+            {patientTab === "booking" && <div className="booking-grid">
+              <section className="content-card">
               <SectionTitle icon={<Activity size={20} />} title={t.triageTitle} />
               <form className="triage-form" onSubmit={findDepartment}>
                 <label className="field">{t.symptoms}<textarea rows="4" placeholder={t.symptomHint} value={symptoms} onChange={(event) => setSymptoms(event.target.value)} required /></label>
@@ -934,22 +956,38 @@ export default function App() {
                 <p><b>{t.reason}:</b> {triage.reason}</p><p className="disclaimer">{triage.disclaimer || t.disclaimer}</p>
                 <div className="book-row"><label className="field">{t.hospital}<select value={hospital} onChange={(event) => setHospital(event.target.value)}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label><button className="button primary" onClick={bookOPD} disabled={busy === "book"}>{busy === "book" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.book}</button></div>
               </div>}
-            </section>}
-            {patientTab === "visits" && <section className="content-card">
-              <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
-              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div> : <EmptyState text={t.noBookings} />}
-            </section>}
-            {patientTab === "reports" && <section className="content-card">
-              <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
-              {patientLabOrders.filter((order) => order.status === "completed").length
-                ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} />)}</div>
-                : <EmptyState text={t.noLabReports} />}
-            </section>}
-            {patientTab === "memory" && <section className="content-card memory-card">
+              </section>
+              <section className="content-card">
+                <SectionTitle icon={<Clock3 size={20} />} title={t.upcomingVisits} />
+                {appointments.filter((item) => item.status === "booked").length
+                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "booked").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div>
+                  : <EmptyState text={t.noUpcomingVisits} />}
+              </section>
+            </div>}
+            {patientTab === "visits" && <div className="patient-records-grid">
+              <section className="content-card">
+                <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
+                {appointments.filter((item) => item.status === "completed").length
+                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "completed").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div>
+                  : <EmptyState text={t.noBookings} />}
+              </section>
+              <section className="content-card">
+                <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
+                {patientLabOrders.filter((order) => order.status === "completed").length
+                  ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} />)}</div>
+                  : <EmptyState text={t.noLabReports} />}
+              </section>
+            </div>}
+            {patientTab === "memory" && <div className="patient-history-memory-grid">
+              <section className="content-card">
+                {patientHistory ? <ClinicalHistoryPanel history={patientHistory} t={t} onOpenDocument={openDocument} /> : <EmptyState text={t.loading} />}
+              </section>
+              <section className="content-card memory-card">
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
               {memories.length ? <div className="memory-list">{memories.map((item, index) => <article className="memory-row" key={item.id ?? index}><div className="memory-dot"><Activity size={15} /></div><div className="memory-body"><p>{item.text || item.content || item.fact || item.statement || JSON.stringify(item)}</p><div className="memory-meta">{item.date && <span>{item.date}</span>}{item.status && <span>{item.status}</span>}</div></div></article>)}</div> : <EmptyState text={memories.length === 0 ? t.noMemories : t.loading} />}
               <div className="forget-zone"><div><b>{t.forget}</b><span>{t.forgetConfirm}</span></div><button className="button danger-outline" onClick={forgetMemory} disabled={busy === "forget"}><Trash2 size={15} />{t.forget}</button></div>
-            </section>}
+              </section>
+            </div>}
           </div>
         ) : isNurse ? (
           <div className="lab-workspace">
@@ -1178,7 +1216,7 @@ function SectionTitle({ icon, title }) {
 
 export function RoleTabs({ role, active, onChange, t }) {
   const tabs = role === "patient"
-    ? [["booking", t.tabBooking], ["visits", t.tabVisits], ["reports", t.tabReports], ["memory", t.tabMemory]]
+    ? [["booking", t.tabBooking], ["visits", t.tabRecords], ["memory", t.tabPatientHistory]]
     : role === "doctor"
       ? [["queue", t.tabQueue], ["history", t.tabHistory], ["care", t.tabCare]]
       : [["queue", t.tabPathlab], ["result", t.tabResult]];
@@ -1197,15 +1235,19 @@ function CatalogInput({ kind, value, onChange, onSelect, request, t, placeholder
   const [suggestions, setSuggestions] = useState([]);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
     if (!value.trim()) {
       setSuggestions([]);
+      setLoading(false);
       return () => { active = false; };
     }
     const timer = setTimeout(() => {
-      const query = new URLSearchParams({ kind, q: value, limit: "8" });
+      setLoading(true);
+      setSuggestions([]);
+      const query = new URLSearchParams({ type: kind, q: value, limit: "8" });
       request(`/api/reference/suggest?${query.toString()}`)
         .then((result) => {
           if (active) {
@@ -1215,8 +1257,11 @@ function CatalogInput({ kind, value, onChange, onSelect, request, t, placeholder
         })
         .catch(() => {
           if (active) setSuggestions([]);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
         });
-    }, 180);
+    }, 120);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -1246,7 +1291,7 @@ function CatalogInput({ kind, value, onChange, onSelect, request, t, placeholder
   }
 
   const secondary = (item) => kind === "medicine"
-    ? [...(item.brands || []), item.category].filter(Boolean).join(" · ")
+    ? [...(item.brands || []), item.category, ...(item.strengths_and_forms || []).slice(0, 2)].filter(Boolean).join(" · ")
     : kind === "disease"
       ? `${item.icd10} · ${item.default_department}`
       : `${item.code} · ${item.category}`;
@@ -1273,11 +1318,13 @@ function CatalogInput({ kind, value, onChange, onSelect, request, t, placeholder
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => select(item)}
         >
-          <strong>{item.name}</strong><small>{secondary(item)}</small>
+          <strong>{item.name}</strong><small>{secondary(item)} · {item.source === "nlm" ? t.nlmCatalog : t.localCatalog}</small>
         </button>
       </li>)}
     </ul>}
-    {open && value.trim() && <small className="catalog-hint">{t.selectSuggestion}</small>}
+    {open && value.trim() && <small className="catalog-hint">
+      {loading ? t.catalogLoading : t.selectSuggestion}
+    </small>}
   </div>;
 }
 

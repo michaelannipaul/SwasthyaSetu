@@ -875,17 +875,25 @@ def health() -> Dict[str, str]:
 
 
 @app.get("/api/reference/suggest")
-def reference_suggestions(
-    kind: Literal["medicine", "test", "disease"],
+async def reference_suggestions(
+    type: Optional[Literal["medicine", "test", "disease"]] = Query(default=None),
+    kind: Optional[Literal["medicine", "test", "disease"]] = Query(default=None),
     q: str = Query(default="", max_length=100),
     limit: int = Query(default=10, ge=1, le=20),
     user: Dict[str, Any] = Depends(current_user),
 ) -> Dict[str, Any]:
     del user
+    if type and kind and type != kind:
+        raise HTTPException(status_code=422, detail="type and kind must match")
+    catalog_type = type or kind
+    if not catalog_type:
+        raise HTTPException(status_code=422, detail="type is required")
     return {
-        "kind": kind,
+        "kind": catalog_type,
         "query": q,
-        "items": medical_catalog.suggest(kind, q, limit=limit),
+        "items": await medical_catalog.suggest_with_fallback(
+            catalog_type, q, limit=limit
+        ),
     }
 
 

@@ -12,6 +12,7 @@ import main
 def isolate_database_and_memory(monkeypatch):
     connection = sqlite3.connect(":memory:", check_same_thread=False)
     connection.row_factory = sqlite3.Row
+    monkeypatch.setenv("DISABLE_EXTERNAL_CATALOG", "1")
     monkeypatch.setattr(db, "DATABASE_URL", "")
     monkeypatch.setattr(db, "_sqlite_connection", connection)
     monkeypatch.setattr(db, "_initialized", False)

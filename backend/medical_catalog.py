@@ -1,11 +1,21 @@
-"""Local, clinician-reviewed reference data for Indian OPD workflows.
+"""Local reference data for Indian OPD workflows.
 
 The values are decision-support references, not patient-specific prescribing
 instructions. Reporting laboratories and treating clinicians remain authoritative.
 """
 
+import asyncio
+from collections import OrderedDict
 from difflib import SequenceMatcher
+import json
+import os
+import threading
+import time
 from typing import Any, Dict, Iterable, List, Optional
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+import catalog_data
 
 
 _MEDICINE_GROUPS = [
@@ -240,6 +250,29 @@ for _category, _dose, _timing, _duration, _form, _items in _MEDICINE_GROUPS:
             "default_duration": _duration,
             "form": _form,
         })
+
+_medicine_index = {item["name"].casefold(): item for item in MEDICINES}
+for _line in catalog_data.MEDICINE_ROWS.splitlines():
+    _category, _drug_class, _name, _brands = _line.split("|", 3)
+    _brand_names = [brand.strip() for brand in _brands.split(",") if brand.strip()]
+    _key = _name.casefold()
+    if _key in _medicine_index:
+        _medicine_index[_key]["brands"] = list(dict.fromkeys(
+            _medicine_index[_key]["brands"] + _brand_names
+        ))
+        continue
+    _item = {
+        "name": _name,
+        "brands": _brand_names,
+        "category": _category,
+        "drug_class": _drug_class,
+        "default_dose": "Clinician to specify; verify indication and patient factors",
+        "default_timing": "Clinician to specify",
+        "default_duration": "Clinician to specify",
+        "form": "Check prescribed formulation",
+    }
+    MEDICINES.append(_item)
+    _medicine_index[_key] = _item
 
 
 def _parameter(name: str, unit: str, reference_range: str,
@@ -488,6 +521,108 @@ for _code, _name, _aliases, _category, _unit, _range, _low, _high, _fasting in _
         _parameter(_name, _unit, _range, _low, _high), _fasting,
     ))
 
+_test_index = {item["code"].casefold(): item for item in TESTS}
+_test_names = {item["name"].casefold(): item for item in TESTS}
+for _line in catalog_data.TEST_ROWS.splitlines():
+    _code, _name, _aliases, _category, _kind = _line.split("|", 4)
+    _alias_names = [alias.strip() for alias in _aliases.split(",") if alias.strip()]
+    _existing = _test_index.get(_code.casefold()) or _test_names.get(_name.casefold())
+    if _existing:
+        _existing["aliases"] = list(dict.fromkeys(
+            _existing["aliases"] + _alias_names
+        ))
+        continue
+    if _kind == "imaging":
+        _item = _imaging(_code, _name, _alias_names, _category)
+    elif _kind == "qualitative":
+        _item = _qualitative(_code, _name, _alias_names, _category)
+    elif _kind == "numeric":
+        _item = _single(
+            _code,
+            _name,
+            _alias_names,
+            _category,
+            _parameter(_name, "", "Assay / laboratory specific", None, None),
+        )
+    else:
+        _item = _panel(
+            _code,
+            _name,
+            _alias_names,
+            _category,
+            [{"name": "Result", "unit": "", "reference_range": "Laboratory specific",
+              "low": None, "high": None, "input_type": "text"}],
+        )
+    TESTS.append(_item)
+    _test_index[_code.casefold()] = _item
+    _test_names[_name.casefold()] = _item
+
+_test_parameter_updates = {
+    "OGTT": [
+        _parameter("Fasting glucose", "mg/dL", "Laboratory-specific", None, None),
+        _parameter("1-hour glucose", "mg/dL", "Laboratory-specific", None, None),
+        _parameter("2-hour glucose", "mg/dL", "Laboratory-specific", None, None),
+    ],
+    "URINE_A_C_RATIO": [
+        _parameter("Urine albumin", "mg/L", "Laboratory-specific", None, None),
+        _parameter("Urine creatinine", "mg/dL", "Laboratory-specific", None, None),
+        _parameter("Albumin/creatinine ratio", "mg/g", "Laboratory-specific", None, None),
+    ],
+    "URINE_P_C_RATIO": [
+        _parameter("Urine protein", "mg/dL", "Laboratory-specific", None, None),
+        _parameter("Urine creatinine", "mg/dL", "Laboratory-specific", None, None),
+        _parameter("Protein/creatinine ratio", "mg/g", "Laboratory-specific", None, None),
+    ],
+    "IMMUNOGLOBULIN_PANEL": [
+        _parameter("IgG", "mg/dL", "Age/laboratory-specific", None, None),
+        _parameter("IgA", "mg/dL", "Age/laboratory-specific", None, None),
+        _parameter("IgM", "mg/dL", "Age/laboratory-specific", None, None),
+    ],
+    "TOXOPLASMA": [
+        {"name": "Toxoplasma IgG", "unit": "", "reference_range": "Negative / positive",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+        {"name": "Toxoplasma IgM", "unit": "", "reference_range": "Negative / positive",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+    ],
+    "RUBELLA": [
+        {"name": "Rubella IgG", "unit": "IU/mL", "reference_range": "Assay-specific",
+         "low": None, "high": None, "input_type": "numeric"},
+        {"name": "Rubella IgM", "unit": "", "reference_range": "Negative / positive",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+    ],
+    "CMV": [
+        {"name": "CMV IgG", "unit": "AU/mL", "reference_range": "Assay-specific",
+         "low": None, "high": None, "input_type": "numeric"},
+        {"name": "CMV IgM", "unit": "", "reference_range": "Negative / positive",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+    ],
+    "EBV": [
+        {"name": "EBV VCA IgG", "unit": "", "reference_range": "Assay-specific",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+        {"name": "EBV VCA IgM", "unit": "", "reference_range": "Assay-specific",
+         "low": None, "high": None, "input_type": "qualitative",
+         "options": ["Negative", "Positive", "Equivocal"]},
+    ],
+    "HBA2": [
+        _parameter("HbA", "%", "Laboratory-specific", None, None),
+        _parameter("HbA2", "%", "Laboratory-specific", None, None),
+        _parameter("HbF", "%", "Laboratory-specific", None, None),
+    ],
+    "URINE_ELECTROLYTES": [
+        _parameter("Urine sodium", "mmol/L", "Laboratory-specific", None, None),
+        _parameter("Urine potassium", "mmol/L", "Laboratory-specific", None, None),
+        _parameter("Urine chloride", "mmol/L", "Laboratory-specific", None, None),
+    ],
+}
+for _code, _parameters in _test_parameter_updates.items():
+    if _code in _test_index:
+        _test_index[_code]["parameters"] = _parameters
+
 
 _DISEASE_ROWS = [
     ("A09", "Acute gastroenteritis", ["AGE", "stomach infection"], "Gastroenterology"),
@@ -606,6 +741,35 @@ DISEASES = [
     {"icd10": code, "name": name, "aliases": aliases, "default_department": department}
     for code, name, aliases, department in _DISEASE_ROWS
 ]
+_disease_index = {
+    (item["icd10"].casefold(), item["name"].casefold()): item
+    for item in DISEASES
+}
+for _line in catalog_data.DISEASE_ROWS.splitlines():
+    _code, _name, _aliases, _department = _line.split("|", 3)
+    _alias_names = [alias.strip() for alias in _aliases.split(",") if alias.strip()]
+    _key = (_code.casefold(), _name.casefold())
+    if _key in _disease_index:
+        _disease_index[_key]["aliases"] = list(dict.fromkeys(
+            _disease_index[_key]["aliases"] + _alias_names
+        ))
+        continue
+    _item = {
+        "icd10": _code,
+        "name": _name,
+        "aliases": _alias_names,
+        "default_department": _department,
+    }
+    DISEASES.append(_item)
+    _disease_index[_key] = _item
+
+
+_EXTERNAL_TIMEOUT_SECONDS = 1.5
+_EXTERNAL_CACHE_TTL_SECONDS = 300
+_EXTERNAL_FAILURE_TTL_SECONDS = 8
+_EXTERNAL_CACHE_MAX_ENTRIES = 256
+_external_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+_external_cache_lock = threading.RLock()
 
 
 def _search_values(item: Dict[str, Any], kind: str) -> List[str]:
@@ -709,4 +873,194 @@ def parameter_definition(test_name: str, parameter_name: str) -> Optional[Dict[s
         if parameter["name"].casefold().strip() == normalized:
             return dict(parameter)
     return None
+
+
+def _external_cache_get(key: tuple) -> Optional[List[Dict[str, Any]]]:
+    now = time.monotonic()
+    with _external_cache_lock:
+        cached = _external_cache.get(key)
+        if not cached:
+            return None
+        expires_at, records = cached
+        if expires_at <= now:
+            del _external_cache[key]
+            return None
+        _external_cache.move_to_end(key)
+        return [dict(record) for record in records]
+
+
+def _external_cache_put(
+    key: tuple,
+    records: List[Dict[str, Any]],
+    ttl_seconds: int = _EXTERNAL_CACHE_TTL_SECONDS,
+) -> None:
+    with _external_cache_lock:
+        _external_cache[key] = (
+            time.monotonic() + ttl_seconds,
+            [dict(record) for record in records],
+        )
+        _external_cache.move_to_end(key)
+        while len(_external_cache) > _EXTERNAL_CACHE_MAX_ENTRIES:
+            _external_cache.popitem(last=False)
+
+
+def _fetch_nlm(kind: str, query: str, limit: int) -> List[Dict[str, Any]]:
+    if kind == "medicine":
+        base_url = "https://clinicaltables.nlm.nih.gov/api/rxterms/v3/search"
+        parameters = {
+            "terms": query,
+            "ef": "STRENGTHS_AND_FORMS",
+            "maxList": str(limit),
+        }
+    elif kind == "disease":
+        base_url = "https://clinicaltables.nlm.nih.gov/api/icd10cm/v3/search"
+        parameters = {
+            "sf": "code,name",
+            "terms": query,
+            "maxList": str(limit),
+        }
+    elif kind == "test":
+        base_url = "https://clinicaltables.nlm.nih.gov/api/loinc_items/v3/search"
+        parameters = {
+            "df": "text,LOINC_NUM",
+            "terms": query,
+            "maxList": str(limit),
+        }
+    else:
+        return []
+
+    url = "{}?{}".format(base_url, urlencode(parameters))
+    request = Request(url, headers={"User-Agent": "SwasthyaSetu/1.0"})
+    with urlopen(request, timeout=1.25) as response:
+        payload = json.loads(response.read(1024 * 1024).decode("utf-8"))
+    if not isinstance(payload, list) or len(payload) < 2:
+        return []
+
+    raw_rows = (
+        payload[3]
+        if len(payload) > 3 and isinstance(payload[3], list)
+        else payload[1]
+    )
+    if not isinstance(raw_rows, list):
+        return []
+    records: List[Dict[str, Any]] = []
+    if kind == "medicine":
+        extra_fields = payload[2] if len(payload) > 2 and isinstance(payload[2], dict) else {}
+        strengths = extra_fields.get("STRENGTHS_AND_FORMS", [])
+        for index, row in enumerate(raw_rows):
+            name = row if isinstance(row, str) else row[0] if isinstance(row, list) and row else ""
+            if not isinstance(name, str) or not name.strip():
+                continue
+            row_strengths = strengths[index] if index < len(strengths) else []
+            if isinstance(row_strengths, str):
+                row_strengths = [row_strengths]
+            records.append({
+                "name": name.strip(),
+                "brands": [],
+                "category": "NIH NLM RxTerms",
+                "drug_class": "",
+                "default_dose": "",
+                "default_timing": "",
+                "default_duration": "",
+                "form": "",
+                "strengths_and_forms": row_strengths if isinstance(row_strengths, list) else [],
+            })
+    else:
+        for row in raw_rows:
+            if not isinstance(row, list):
+                continue
+            if kind == "disease":
+                code = str(row[0]).strip() if row else ""
+                name = str(row[1]).strip() if len(row) > 1 else ""
+                if code and name:
+                    records.append({
+                        "icd10": code,
+                        "name": name,
+                        "aliases": [],
+                        "default_department": "",
+                    })
+            else:
+                name = str(row[0]).strip() if row else ""
+                code = str(row[1]).strip() if len(row) > 1 else ""
+                if name:
+                    records.append({
+                        "code": code or name,
+                        "name": name,
+                        "aliases": [],
+                        "category": "LOINC",
+                        "report_type": "panel",
+                        "fasting_required": False,
+                        "parameters": [],
+                    })
+    return records[:limit]
+
+
+def _external_disabled() -> bool:
+    return os.getenv("DISABLE_EXTERNAL_CATALOG", "").strip().casefold() in {
+        "1", "true", "yes", "on",
+    }
+
+
+async def suggest_with_fallback(
+    kind: str,
+    query: str,
+    limit: int = 12,
+) -> List[Dict[str, Any]]:
+    """Return local Indian matches first, then bounded and cached NLM results."""
+    bounded_limit = max(1, min(int(limit), 12))
+    local_records = [
+        {**record, "source": "local"}
+        for record in suggest(kind, query, limit=bounded_limit)
+    ]
+    if (
+        len(local_records) >= bounded_limit
+        or len(query.strip()) < 2
+        or _external_disabled()
+    ):
+        return local_records[:bounded_limit]
+
+    normalized_query = " ".join(query.casefold().split())
+    cache_key = (kind, normalized_query)
+    external_records = _external_cache_get(cache_key)
+    if external_records is None:
+        try:
+            external_records = await asyncio.wait_for(
+                asyncio.to_thread(_fetch_nlm, kind, query.strip(), bounded_limit),
+                timeout=_EXTERNAL_TIMEOUT_SECONDS,
+            )
+        except (asyncio.TimeoutError, TimeoutError, OSError, ValueError, json.JSONDecodeError):
+            external_records = []
+            _external_cache_put(
+                cache_key,
+                external_records,
+                _EXTERNAL_FAILURE_TTL_SECONDS,
+            )
+        else:
+            _external_cache_put(cache_key, external_records)
+
+    merged = list(local_records)
+    seen = set()
+    for record in local_records:
+        code = record.get("code") or record.get("icd10") or ""
+        identity = (str(code).casefold(), str(record.get("name", "")).casefold())
+        seen.add(identity)
+        seen.add(("", identity[1]))
+    for record in external_records:
+        code = record.get("code") or record.get("icd10") or ""
+        name = str(record.get("name", "")).strip()
+        identity = (str(code).casefold(), name.casefold())
+        if not name or identity in seen or ("", name.casefold()) in seen:
+            continue
+        merged.append({**record, "source": "nlm"})
+        seen.add(identity)
+        seen.add(("", name.casefold()))
+        if len(merged) >= bounded_limit:
+            break
+    return merged[:bounded_limit]
+
+
+def clear_external_cache() -> None:
+    """Clear the process-local cache; used by isolated tests."""
+    with _external_cache_lock:
+        _external_cache.clear()
 
