@@ -21,6 +21,7 @@ const DEPARTMENTS = [
 const DEMO_ACCOUNTS = [
   { role: "patient", phone: "9000000001", name: "Rahul Das" },
   { role: "doctor", phone: "9000000011", name: "Dr. Sen · Burdwan" },
+  { role: "nurse", phone: "9000000021", name: "Priya Das · Pathlab" },
   { role: "doctor", phone: "9000000012", name: "Dr. Chatterjee · SSKM" },
 ];
 const STANDARD_TESTS = ["CBC", "Blood Sugar", "ECG", "Chest X-Ray"];
@@ -29,8 +30,10 @@ const TEXT = {
     tagline: "Care, carried forward", title: "The next hospital shouldn't start from zero.",
     intro: "OPD booking and patient-controlled clinical continuity, in one place.",
     signIn: "Sign in", create: "Create account", phone: "Phone number", fullName: "Full name",
-    doctorRegNo: "Doctor registration number", adminCode: "Doctor verification code",
+    doctorRegNo: "Doctor registration number", nurseRegNo: "Nurse / lab registration ID",
+    adminCode: "Doctor verification code", nurseAdminCode: "Nurse / Pathlab verification code",
     password: "Password", role: "I am a", patient: "Patient", doctor: "Doctor",
+    nurse: "Nurse / Pathlab",
     hospital: "Hospital", department: "Department", continue: "Continue securely",
     register: "Create account", demo: "Demo sign-in · password: demo123",
     language: "বাংলা", signOut: "Sign out", triageTitle: "AI symptom triage & OPD booking",
@@ -67,14 +70,29 @@ const TEXT = {
     status: "Status", symptomsCol: "Symptoms", keywordsEmpty: "No keywords",
     outsideHospital: "Only the doctor's assigned hospital can be opened.",
     privacyNote: "Your clinical memory remains private to your Geniffy space.",
+    labReports: "My Pathlab reports", noLabReports: "No completed Pathlab reports yet.",
+    refreshLab: "Refresh reports",
+    labQueue: "Pathlab queue", pendingLab: "Pending", completedLab: "Completed",
+    allHospitals: "All hospitals", selectLabOrder: "Select a pending order to enter verified results.",
+    requestedTests: "Requested tests", orderedBy: "Ordered by", patientPhone: "Patient phone",
+    pathlabInstructions: "Collection instructions", completeLab: "Complete Pathlab test",
+    resultSummary: "Result summary", resultValue: "Result value", resultUnit: "Unit",
+    referenceRange: "Reference range", findings: "Findings", labReportImage: "Optional lab report image",
+    publishReport: "Publish report to patient profile & memory",
+    labPublished: "Pathlab report published to the patient profile and Geniffy memory.",
+    pendingAtLab: "Pending at Pathlab", reportReady: "Report ready",
+    doctorLabReports: "Completed Pathlab reports", noDoctorLabReports: "No Pathlab reports for this patient.",
+    selectAllTests: "Confirm every ordered test is completed before publishing.",
   },
   bn: {
     tagline: "চিকিৎসার ধারাবাহিকতা", title: "নতুন হাসপাতালে যেন আবার শূন্য থেকে শুরু না হয়।",
     intro: "OPD বুকিং এবং রোগী-নিয়ন্ত্রিত চিকিৎসার ধারাবাহিকতা—এক জায়গায়।",
     signIn: "সাইন ইন", create: "অ্যাকাউন্ট তৈরি", phone: "ফোন নম্বর",
     fullName: "পুরো নাম", password: "পাসওয়ার্ড", role: "আমি একজন",
-    doctorRegNo: "চিকিৎসকের নিবন্ধন নম্বর", adminCode: "চিকিৎসক যাচাইকরণ কোড",
+    doctorRegNo: "চিকিৎসকের নিবন্ধন নম্বর", nurseRegNo: "নার্স / ল্যাব নিবন্ধন আইডি",
+    adminCode: "চিকিৎসক যাচাইকরণ কোড", nurseAdminCode: "নার্স / প্যাথল্যাব যাচাইকরণ কোড",
     patient: "রোগী", doctor: "চিকিৎসক", hospital: "হাসপাতাল", department: "বিভাগ",
+    nurse: "নার্স / প্যাথল্যাব",
     continue: "নিরাপদে এগিয়ে যান", register: "অ্যাকাউন্ট তৈরি",
     demo: "ডেমো সাইন-ইন · পাসওয়ার্ড: demo123", language: "English",
     signOut: "সাইন আউট", triageTitle: "AI উপসর্গ যাচাই ও OPD বুকিং",
@@ -113,6 +131,19 @@ const TEXT = {
     status: "অবস্থা", symptomsCol: "উপসর্গ", keywordsEmpty: "কোনো শব্দ নেই",
     outsideHospital: "শুধু চিকিৎসকের নির্ধারিত হাসপাতালের রোগী খোলা যাবে।",
     privacyNote: "আপনার চিকিৎসার মেমরি আপনার Geniffy স্পেসেই ব্যক্তিগত থাকে।",
+    labReports: "আমার প্যাথল্যাব রিপোর্ট", noLabReports: "এখনও কোনো সম্পন্ন প্যাথল্যাব রিপোর্ট নেই।",
+    refreshLab: "রিপোর্ট রিফ্রেশ করুন",
+    labQueue: "প্যাথল্যাব সারি", pendingLab: "অপেক্ষমাণ", completedLab: "সম্পন্ন",
+    allHospitals: "সব হাসপাতাল", selectLabOrder: "যাচাইকৃত ফল দিতে একটি অপেক্ষমাণ অর্ডার বাছুন।",
+    requestedTests: "অনুরোধ করা পরীক্ষা", orderedBy: "অনুরোধকারী চিকিৎসক", patientPhone: "রোগীর ফোন",
+    pathlabInstructions: "নমুনা সংগ্রহের নির্দেশ", completeLab: "প্যাথল্যাব পরীক্ষা সম্পন্ন করুন",
+    resultSummary: "ফলাফলের সারাংশ", resultValue: "ফল", resultUnit: "একক",
+    referenceRange: "স্বাভাবিক সীমা", findings: "পর্যবেক্ষণ", labReportImage: "ঐচ্ছিক ল্যাব রিপোর্ট ছবি",
+    publishReport: "রোগীর প্রোফাইল ও মেমরিতে রিপোর্ট প্রকাশ করুন",
+    labPublished: "প্যাথল্যাব রিপোর্ট রোগীর প্রোফাইল ও Geniffy মেমরিতে প্রকাশিত হয়েছে।",
+    pendingAtLab: "প্যাথল্যাবে অপেক্ষমাণ", reportReady: "রিপোর্ট প্রস্তুত",
+    doctorLabReports: "সম্পন্ন প্যাথল্যাব রিপোর্ট", noDoctorLabReports: "এই রোগীর কোনো প্যাথল্যাব রিপোর্ট নেই।",
+    selectAllTests: "প্রকাশের আগে প্রতিটি অনুরোধ করা পরীক্ষা সম্পন্ন হয়েছে নিশ্চিত করুন।",
   },
 };
 
@@ -128,7 +159,7 @@ export default function App() {
   const [form, setForm] = useState({
     phone: "9000000001", password: "demo123", full_name: "",
     role: "patient", hospital: HOSPITALS[0], department: DEPARTMENTS[0],
-    doctor_reg_no: "", admin_code: "",
+    reg_no: "", admin_code: "",
   });
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
@@ -138,6 +169,16 @@ export default function App() {
   const [department, setDepartment] = useState(DEPARTMENTS[0]);
   const [appointments, setAppointments] = useState([]);
   const [memories, setMemories] = useState([]);
+  const [patientLabOrders, setPatientLabOrders] = useState([]);
+  const [doctorPatientLabOrders, setDoctorPatientLabOrders] = useState([]);
+  const [labOrders, setLabOrders] = useState([]);
+  const [nurseHospitalFilter, setNurseHospitalFilter] = useState("all");
+  const [nurseStatus, setNurseStatus] = useState("pending");
+  const [selectedLabOrder, setSelectedLabOrder] = useState(null);
+  const [checkedLabTests, setCheckedLabTests] = useState([]);
+  const [labResultDetails, setLabResultDetails] = useState([]);
+  const [labSummary, setLabSummary] = useState("");
+  const [labReport, setLabReport] = useState(null);
   const [queueFilter, setQueueFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [brief, setBrief] = useState(null);
@@ -168,11 +209,25 @@ export default function App() {
   }, [token]);
 
   const loadAppointments = useCallback(async () => {
-    if (!profile) return;
+    if (!profile || !["patient", "doctor"].includes(profile.role)) return;
     const filter = profile.role === "doctor" ? `?hospital=${encodeURIComponent(queueFilter)}` : "";
     const data = await request(`/api/appointments${filter}`);
     setAppointments(data.appointments || []);
   }, [profile, queueFilter, request]);
+
+  const loadPatientLabOrders = useCallback(async () => {
+    const data = await request("/api/lab-orders");
+    setPatientLabOrders(data.lab_orders || []);
+  }, [request]);
+
+  const loadNurseLabOrders = useCallback(async () => {
+    const query = new URLSearchParams({
+      hospital: nurseHospitalFilter,
+      status: nurseStatus,
+    });
+    const data = await request(`/api/lab-orders?${query.toString()}`);
+    setLabOrders(data.lab_orders || []);
+  }, [nurseHospitalFilter, nurseStatus, request]);
 
   const loadMemories = useCallback(async () => {
     const data = await request("/api/memory");
@@ -192,9 +247,16 @@ export default function App() {
 
   useEffect(() => {
     if (!profile) return;
-    loadAppointments().catch((error) => setToast(error.message));
-    if (profile.role === "patient") loadMemories().catch((error) => setToast(error.message));
-  }, [profile, loadAppointments, loadMemories]);
+    if (profile.role === "patient") {
+      loadAppointments().catch((error) => setToast(error.message));
+      loadMemories().catch((error) => setToast(error.message));
+      loadPatientLabOrders().catch((error) => setToast(error.message));
+    } else if (profile.role === "doctor") {
+      loadAppointments().catch((error) => setToast(error.message));
+    } else if (profile.role === "nurse") {
+      loadNurseLabOrders().catch((error) => setToast(error.message));
+    }
+  }, [profile, loadAppointments, loadMemories, loadPatientLabOrders, loadNurseLabOrders]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -209,6 +271,7 @@ export default function App() {
       user_id: data.user_id,
       display_name: data.display_name,
       role: data.role,
+      phone: data.phone,
       hospital: data.hospital,
       department: data.department,
     });
@@ -226,7 +289,10 @@ export default function App() {
           role: form.role,
           ...(form.role === "doctor" ? {
             hospital: form.hospital, department: form.department,
-            doctor_reg_no: form.doctor_reg_no, admin_code: form.admin_code,
+            reg_no: form.reg_no, admin_code: form.admin_code,
+          } : form.role === "nurse" ? {
+            hospital: form.hospital, reg_no: form.reg_no,
+            department: "Pathology Lab", admin_code: form.admin_code,
           } : {}),
         };
       const data = await request(path, { method: "POST", body: JSON.stringify(payload) });
@@ -245,8 +311,12 @@ export default function App() {
     setProfile(null);
     setAppointments([]);
     setMemories([]);
+    setPatientLabOrders([]);
+    setDoctorPatientLabOrders([]);
+    setLabOrders([]);
     setSelected(null);
     setBrief(null);
+    setSelectedLabOrder(null);
   }
 
   async function findDepartment(event) {
@@ -282,6 +352,7 @@ export default function App() {
       setSymptoms("");
       setTriage(null);
       await loadAppointments();
+      await loadPatientLabOrders();
     } catch (error) {
       setToast(error.message);
     } finally {
@@ -292,6 +363,7 @@ export default function App() {
   async function openPatient(appointment) {
     setSelected(appointment);
     setBrief(null);
+    setDoctorPatientLabOrders([]);
     setVisitNotes("");
     setMedicines([]);
     setMedicineDraft({ name: "", dose: "", timing: "", duration: "" });
@@ -308,14 +380,18 @@ export default function App() {
     setConsent(false);
     setBusy("brief");
     try {
-      const data = await request("/api/brief", {
-        method: "POST",
-        body: JSON.stringify({
+      const [data, labData] = await Promise.all([
+        request("/api/brief", {
+          method: "POST",
+          body: JSON.stringify({
           reason: appointment.symptoms_raw, hospital: appointment.hospital, language,
           patient_username: appointment.patient_username, appointment_id: appointment.id,
+          }),
         }),
-      });
+        request(`/api/lab-orders?patient_phone=${encodeURIComponent(appointment.patient_phone)}`),
+      ]);
       setBrief(data);
+      setDoctorPatientLabOrders(labData.lab_orders || []);
     } catch (error) {
       setToast(error.message);
     } finally {
@@ -444,6 +520,62 @@ export default function App() {
     }
   }
 
+  function openLabOrder(order) {
+    setSelectedLabOrder(order);
+    setCheckedLabTests([]);
+    setLabResultDetails([]);
+    setLabSummary("");
+    setLabReport(null);
+  }
+
+  function toggleLabTest(name, checked) {
+    setCheckedLabTests((current) => checked
+      ? [...current, name]
+      : current.filter((test) => test !== name));
+    setLabResultDetails((current) => checked
+      ? [...current, { test_name: name, value: "", unit: "", reference_range: "", findings: "" }]
+      : current.filter((item) => item.test_name !== name));
+  }
+
+  function changeLabResult(testName, field, value) {
+    setLabResultDetails((current) => current.map((item) => (
+      item.test_name === testName ? { ...item, [field]: value } : item
+    )));
+  }
+
+  async function publishLabReport(event) {
+    event.preventDefault();
+    if (!selectedLabOrder) return;
+    const requested = (selectedLabOrder.tests_requested || []).map((item) => (
+      typeof item === "string" ? item : item.name
+    ));
+    if (requested.some((name) => !checkedLabTests.includes(name))) {
+      return setToast(t.selectAllTests);
+    }
+    const hasDetails = labResultDetails.some((item) => (
+      item.value.trim() || item.findings.trim()
+    ));
+    if (!labSummary.trim() && !hasDetails && !labReport) {
+      return setToast(t.invalid);
+    }
+    const body = new FormData();
+    body.append("checked_tests", JSON.stringify(checkedLabTests));
+    body.append("result_summary", labSummary);
+    body.append("result_details", JSON.stringify(labResultDetails));
+    if (labReport) body.append("file", labReport);
+    setBusy("publish-lab");
+    try {
+      await request(`/api/lab-orders/${selectedLabOrder.id}/complete`, { method: "POST", body });
+      setToast(t.labPublished);
+      setSelectedLabOrder(null);
+      await loadNurseLabOrders();
+    } catch (error) {
+      setToast(error.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   if (!profile) {
     return (
       <main className="signin-shell">
@@ -459,19 +591,24 @@ export default function App() {
           <div className="language-control"><Languages size={16} /><button onClick={() => setLanguage(language === "en" ? "bn" : "en")}>{t.language}</button></div>
           <form className="signin-card" onSubmit={submitAuth}>
             <div className="signin-icon"><LockKeyhole size={21} /></div>
-            <p className="eyebrow">PATIENT & DOCTOR OPD</p>
+            <p className="eyebrow">OPD · DIAGNOSTICS · CONTINUITY</p>
             <div className="auth-toggle">
               <button type="button" className={authMode === "signin" ? "active" : ""} onClick={() => setAuthMode("signin")}>{t.signIn}</button>
               <button type="button" className={authMode === "create" ? "active" : ""} onClick={() => setAuthMode("create")}>{t.create}</button>
             </div>
             {authMode === "create" && <>
               <label>{t.fullName}<input value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required /></label>
-              <label>{t.role}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="patient">{t.patient}</option><option value="doctor">{t.doctor}</option></select></label>
+              <label>{t.role}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="patient">{t.patient}</option><option value="doctor">{t.doctor}</option><option value="nurse">{t.nurse}</option></select></label>
               {form.role === "doctor" && <>
-                <label>{t.doctorRegNo}<input value={form.doctor_reg_no} onChange={(event) => setForm({ ...form, doctor_reg_no: event.target.value })} required /></label>
+                <label>{t.doctorRegNo}<input value={form.reg_no} onChange={(event) => setForm({ ...form, reg_no: event.target.value })} required /></label>
                 <label>{t.adminCode}<input type="password" autoComplete="off" value={form.admin_code} onChange={(event) => setForm({ ...form, admin_code: event.target.value })} required /></label>
                 <label>{t.hospital}<select value={form.hospital} onChange={(event) => setForm({ ...form, hospital: event.target.value })}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
                 <label>{t.department}<select value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })}>{DEPARTMENTS.map((item) => <option key={item}>{item}</option>)}</select></label>
+              </>}
+              {form.role === "nurse" && <>
+                <label>{t.nurseRegNo}<input value={form.reg_no} onChange={(event) => setForm({ ...form, reg_no: event.target.value })} required /></label>
+                <label>{t.nurseAdminCode}<input type="password" autoComplete="off" value={form.admin_code} onChange={(event) => setForm({ ...form, admin_code: event.target.value })} required /></label>
+                <label>{t.hospital}<select value={form.hospital} onChange={(event) => setForm({ ...form, hospital: event.target.value })}>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
               </>}
             </>}
             <label>{t.phone}<input type="tel" autoComplete="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} required /></label>
@@ -488,12 +625,13 @@ export default function App() {
   }
 
   const isPatient = profile.role === "patient";
+  const isNurse = profile.role === "nurse";
   return (
     <div className="app-shell">
       <header className="topbar">
         <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark"><HeartPulse size={21} /></span><span>Swasthya<span className="brand-light">Setu</span></span></a>
         <div className="topbar-right">
-          <span className="role-pill"><UserRound size={14} />{isPatient ? t.patient : t.doctor}</span>
+          <span className="role-pill"><UserRound size={14} />{isPatient ? t.patient : isNurse ? t.nurse : t.doctor}</span>
           <button className="language-button" onClick={() => setLanguage(language === "en" ? "bn" : "en")}><Languages size={16} />{t.language}</button>
           <button className="account-button" onClick={signOut} title={t.signOut}><span className="avatar">{profile.display_name?.[0]}</span><span className="account-name">{profile.display_name}</span><LogOut size={15} /></button>
         </div>
@@ -517,12 +655,67 @@ export default function App() {
             </section>
             <section className="content-card">
               <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
-              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} busy={busy} />)}</div> : <EmptyState text={t.noBookings} />}
+              {appointments.length ? <div className="appointment-list">{appointments.map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} busy={busy} labOrders={patientLabOrders} />)}</div> : <EmptyState text={t.noBookings} />}
+            </section>
+            <section className="content-card">
+              <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
+              {patientLabOrders.filter((order) => order.status === "completed").length
+                ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} />)}</div>
+                : <EmptyState text={t.noLabReports} />}
             </section>
             <section className="content-card memory-card">
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
               {memories.length ? <div className="memory-list">{memories.map((item, index) => <article className="memory-row" key={item.id ?? index}><div className="memory-dot"><Activity size={15} /></div><div className="memory-body"><p>{item.text || item.content || item.fact || item.statement || JSON.stringify(item)}</p><div className="memory-meta">{item.date && <span>{item.date}</span>}{item.status && <span>{item.status}</span>}</div></div></article>)}</div> : <EmptyState text={memories.length === 0 ? t.noMemories : t.loading} />}
               <div className="forget-zone"><div><b>{t.forget}</b><span>{t.forgetConfirm}</span></div><button className="button danger-outline" onClick={forgetMemory} disabled={busy === "forget"}><Trash2 size={15} />{t.forget}</button></div>
+            </section>
+          </div>
+        ) : isNurse ? (
+          <div className="lab-workspace">
+            <section className="content-card lab-queue-card">
+              <div className="section-head">
+                <div className="head-icon blue"><Activity size={20} /></div>
+                <div><h2>{t.labQueue}</h2><p>{profile.hospital}</p></div>
+                <label className="queue-filter"><Hospital size={15} /><select value={nurseHospitalFilter} onChange={(event) => setNurseHospitalFilter(event.target.value)}><option value="all">{t.allHospitals}</option>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
+              </div>
+              <div className="lab-tabs">
+                <button className={nurseStatus === "pending" ? "active" : ""} onClick={() => { setNurseStatus("pending"); setSelectedLabOrder(null); }}>{t.pendingLab}</button>
+                <button className={nurseStatus === "completed" ? "active" : ""} onClick={() => { setNurseStatus("completed"); setSelectedLabOrder(null); }}>{t.completedLab}</button>
+              </div>
+              {labOrders.length ? <div className="lab-queue-list">{labOrders.map((order) => {
+                const requested = (order.tests_requested || []).map((item) => typeof item === "string" ? item : item.name);
+                return <button className={`lab-queue-item ${selectedLabOrder?.id === order.id ? "selected" : ""}`} key={order.id} disabled={order.status === "pending" && order.hospital !== profile.hospital} title={order.status === "pending" && order.hospital !== profile.hospital ? t.outsideHospital : ""} onClick={() => openLabOrder(order)}>
+                  <span className="avatar"><UserRound size={16} /></span>
+                  <span className="lab-order-identity"><b>{order.patient_name}</b><small>{t.patientPhone}: {order.patient_phone}</small><small>{order.hospital} · {t.orderedBy}: {order.ordered_by_doctor}</small><span className="keyword-list">{requested.map((test) => <i key={test}>{test}</i>)}</span>{order.instructions && <small>{t.pathlabInstructions}: {order.instructions}</small>}</span>
+                  <span className={`status-pill ${order.status}`}>{order.status === "completed" ? t.completedLab : t.pendingLab}</span>
+                </button>;
+              })}</div> : <EmptyState text={nurseStatus === "pending" ? t.noQueue : t.noLabReports} />}
+            </section>
+            <section className="content-card">
+              {!selectedLabOrder ? <EmptyState text={t.selectLabOrder} /> : selectedLabOrder.status === "completed" ? <LabReportCard order={selectedLabOrder} t={t} /> : <>
+                <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.completeLab}</h2><p>{selectedLabOrder.patient_name} · {selectedLabOrder.hospital}</p></div></div>
+                <p className="lab-patient-phone">{t.patientPhone}: <b>{selectedLabOrder.patient_phone}</b></p>
+                <form className="lab-result-form" onSubmit={publishLabReport}>
+                  <h3>{t.requestedTests}</h3>
+                  {(selectedLabOrder.tests_requested || []).map((test) => {
+                    const name = typeof test === "string" ? test : test.name;
+                    const checked = checkedLabTests.includes(name);
+                    return <div className="lab-result-test" key={name}>
+                      <label className="test-check-item"><input type="checkbox" checked={checked} onChange={(event) => toggleLabTest(name, event.target.checked)} /><span>{name}{typeof test === "object" && test.instructions ? ` · ${test.instructions}` : ""}</span></label>
+                      {checked && <div className="lab-result-fields">
+                        <label className="field">{t.resultValue}<input value={labResultDetails.find((item) => item.test_name === name)?.value || ""} onChange={(event) => changeLabResult(name, "value", event.target.value)} /></label>
+                        <label className="field">{t.resultUnit}<input value={labResultDetails.find((item) => item.test_name === name)?.unit || ""} onChange={(event) => changeLabResult(name, "unit", event.target.value)} /></label>
+                        <label className="field">{t.referenceRange}<input value={labResultDetails.find((item) => item.test_name === name)?.reference_range || ""} onChange={(event) => changeLabResult(name, "reference_range", event.target.value)} /></label>
+                        <label className="field">{t.findings}<input value={labResultDetails.find((item) => item.test_name === name)?.findings || ""} onChange={(event) => changeLabResult(name, "findings", event.target.value)} /></label>
+                      </div>}
+                    </div>;
+                  })}
+                  <label className="field">{t.resultSummary}<textarea rows="3" value={labSummary} onChange={(event) => setLabSummary(event.target.value)} /></label>
+                  <label className="field report-picker">{t.labReportImage}<span className="button secondary"><Upload size={15} />{labReport?.name || (language === "bn" ? "ছবি আপলোড করুন" : "Choose image")}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setLabReport(event.target.files?.[0] || null)} /></span></label>
+                  <button className="button primary" disabled={busy === "publish-lab" || checkedLabTests.length !== (selectedLabOrder.tests_requested || []).length || (!labSummary.trim() && !labResultDetails.some((item) => item.value.trim() || item.findings.trim()) && !labReport)}>
+                    {busy === "publish-lab" ? <LoaderCircle className="spin" size={16} /> : <CheckCircle2 size={16} />}{t.publishReport}
+                  </button>
+                </form>
+              </>}
             </section>
           </div>
         ) : (
@@ -538,10 +731,13 @@ export default function App() {
                 <div className="section-head"><div className="head-icon teal"><ShieldCheck size={20} /></div><div><h2>{t.brief}</h2><p>{selected.patient_name} · {selected.department} · {selected.hospital}</p></div><span className="time-badge"><Clock3 size={14} />30-SECOND READ</span></div>
                 {busy === "brief" ? <EmptyState text={t.loading} /> : brief && <>
                   <div className="safety-checks"><b>{t.safety}</b><div className={brief.allergies?.length ? "safety-red" : "safety-amber"}><AlertCircle size={16} />{brief.allergies?.length ? `${t.redCheck} ${brief.allergies.join(" · ")}` : t.amberCheck}</div><div className="safety-amber"><ShieldCheck size={16} />{t.amberCheck}</div></div>
-                  <div className="brief-grid">
-                    <BriefPanel title={t.allergies} values={brief.allergies || []} empty={t.emptyBrief} />
-                    <BriefPanel title={t.meds} values={(brief.medications || []).map((item) => [item.name, item.dose, item.status].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
-                    <BriefPanel title={t.labs} values={(brief.recent_tests || []).map((item) => [item.name, item.date, item.hospital, item.result].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
+                  <div className="clinical-columns">
+                    <div className="brief-grid">
+                      <BriefPanel title={t.allergies} values={brief.allergies || []} empty={t.emptyBrief} />
+                      <BriefPanel title={t.meds} values={(brief.medications || []).map((item) => [item.name, item.dose, item.status].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
+                      <BriefPanel title={t.labs} values={(brief.recent_tests || []).map((item) => [item.name, item.date, item.hospital, item.result].filter(Boolean).join(" · "))} empty={t.emptyBrief} />
+                    </div>
+                    <LabReportsPanel reports={doctorPatientLabOrders.filter((order) => order.status === "completed")} t={t} />
                   </div>
                   <div className="summary-panel"><div className="panel-title"><span className="panel-icon blue"><Activity size={16} /></span><h3>{language === "bn" ? "সারাংশ" : "Clinical summary"}</h3></div><p>{brief.summary || t.emptyBrief}</p></div>
                   <form className="complete-form" onSubmit={completeVisit}>
@@ -615,9 +811,10 @@ function SectionTitle({ icon, title }) {
   return <div className="section-head"><div className="head-icon teal">{icon}</div><div><h2>{title}</h2></div></div>;
 }
 
-function AppointmentCard({ appointment, t, onBookReferred, busy }) {
+function AppointmentCard({ appointment, t, onBookReferred, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
+  const labOrder = labOrders.find((order) => order.appointment_id === appointment.id);
   return (
     <article className="appointment-card">
       <div className="appointment-heading">
@@ -631,7 +828,7 @@ function AppointmentCard({ appointment, t, onBookReferred, busy }) {
         <h3>{t.prescriptionCard}</h3>
         <h4>{t.prescribedMeds}</h4>
         {medicines.length ? <ul className="care-medicine-list">{medicines.map((item, index) => <li key={`${item.name}-${index}`}><b>{item.name}</b><span>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="empty-note">{t.noPrescription}</p>}
-        {appointment.tests_ordered && <section className="patient-tests"><h4>{t.testChecklist}</h4>{tests.length ? <CareTestChecklist tests={tests} /> : <p className="empty-note">{t.noTests}</p>}</section>}
+        {appointment.tests_ordered && <section className="patient-tests"><h4>{t.testChecklist}</h4>{tests.length ? <CareTestChecklist tests={tests} labOrder={labOrder} t={t} /> : <p className="empty-note">{t.noTests}</p>}</section>}
         {appointment.referred && <div className="referral-banner">
           <div><b>{t.referralBanner}: {appointment.referral_hospital} · {appointment.referral_department}</b><p>{appointment.referral_reason}</p></div>
           <button className="button primary" onClick={() => onBookReferred(appointment)} disabled={busy === "referral"}>{busy === "referral" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />}{t.bookReferred}</button>
@@ -641,18 +838,43 @@ function AppointmentCard({ appointment, t, onBookReferred, busy }) {
   );
 }
 
-function CareTestChecklist({ tests }) {
-  const [checked, setChecked] = useState([]);
-  return <div className="patient-test-list">{tests.map((test, index) => (
-    <label key={`${test.name}-${index}`} className={checked.includes(index) ? "checked" : ""}>
-      <input type="checkbox" checked={checked.includes(index)} onChange={(event) => {
-        setChecked((current) => event.target.checked
-          ? [...current, index]
-          : current.filter((item) => item !== index));
-      }} />
+function CareTestChecklist({ tests, labOrder, t }) {
+  const checkedTests = labOrder?.result_details?.checked_tests || [];
+  return <div className="patient-test-list">{tests.map((test, index) => {
+    const reportReady = checkedTests.some((name) => name.toLowerCase() === test.name.toLowerCase());
+    return <div key={`${test.name}-${index}`} className={`patient-test-row ${reportReady ? "checked" : ""}`}>
       <span><b>{test.name}</b>{test.instructions && <small>{test.instructions}</small>}</span>
-    </label>
-  ))}</div>;
+      <strong className={`test-status ${reportReady ? "ready" : "pending"}`}>{reportReady ? t.reportReady : t.pendingAtLab}</strong>
+    </div>;
+  })}</div>;
+}
+
+function LabReportsPanel({ reports, t }) {
+  return <section className="doctor-lab-reports">
+    <h3>{t.doctorLabReports}</h3>
+    {reports.length ? <div className="lab-report-list">{reports.map((order) => <LabReportCard key={order.id} order={order} t={t} />)}</div> : <p className="empty-note">{t.noDoctorLabReports}</p>}
+  </section>;
+}
+
+function LabReportCard({ order, t }) {
+  const details = order.result_details || {};
+  const results = Array.isArray(details) ? details : details.results || [];
+  const completedTests = Array.isArray(details) ? [] : details.checked_tests || [];
+  const requested = (order.tests_requested || []).map((item) => (
+    typeof item === "string" ? item : item.name
+  ));
+  return <article className="lab-report-card">
+    <div className="lab-report-heading"><b>{order.patient_name}</b><span>{order.hospital} · {order.created_at ? new Date(order.created_at).toLocaleDateString() : ""}</span></div>
+    <p>{t.orderedBy}: {order.ordered_by_doctor}</p>
+    <div className="keyword-list">{(completedTests.length ? completedTests : requested).map((test) => <span key={test}>{test}</span>)}</div>
+    {order.result_summary && <p className="lab-summary">{order.result_summary}</p>}
+    {results.map((item, index) => <div className="lab-result-line" key={`${item.test_name}-${index}`}>
+      <b>{item.test_name}</b>
+      <span>{[item.value, item.unit, item.reference_range && `${t.referenceRange}: ${item.reference_range}`, item.findings].filter(Boolean).join(" · ")}</span>
+    </div>)}
+    {order.report_image_name && <small>{t.labReportImage}: {order.report_image_name}</small>}
+    {order.completed_at && <small>{new Date(order.completed_at).toLocaleString()}</small>}
+  </article>;
 }
 
 function BriefPanel({ title, values, empty }) {

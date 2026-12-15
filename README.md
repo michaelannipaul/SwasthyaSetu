@@ -1,6 +1,6 @@
 # SwasthyaSetu — Continuity of Care Across Hospitals
 
-SwasthyaSetu is a bilingual patient-and-doctor OPD booking and continuity platform. Patients can describe symptoms for AI-assisted department routing, book at a supported hospital, review their bookings, and control their Geniffy memory. Doctors can review their hospital's queue, open a 30-second Geniffy clinical brief, and add visit notes, medicines, allergies, or report details to the patient's history.
+SwasthyaSetu is a bilingual patient, doctor, and nurse/pathlab OPD and diagnostics platform. Patients can describe symptoms for AI-assisted department routing, book visits, review prescriptions and lab reports, and control their Geniffy memory. Doctors can review their hospital's queue and clinical briefs, prescribe medicines, refer patients, and order diagnostics. Hospital-assigned nurses can complete Pathlab orders and publish verified results to patient profiles and Geniffy.
 
 PostgreSQL is used when `DATABASE_URL` is configured in `backend/.env`; otherwise the API uses an in-memory SQLite database for local runs and offline tests. Startup performs idempotent migrations for existing tables. Accounts sign in with a normalized 10-digit phone number and password; each phone number gets a separate Geniffy space (Rahul's demo account retains its existing `user_rahul_das` space). Passwords are stored as salted `hashlib.scrypt` hashes.
 
@@ -11,13 +11,13 @@ PostgreSQL is used when `DATABASE_URL` is configured in `backend/.env`; otherwis
 The Geniffy API key is loaded only by Python from `backend/.env`; it is never sent to or embedded in the frontend.
 
 - [`backend/memory.py`](backend/memory.py) is the repository's **only** Geniffy integration point. It creates one shared `Geniffy()` client and resolves each account's persisted `geniffy_space_id`, centralizing SDK errors and request-ID logging. `recall()` calls `briefing(cue=...)`; `remember()` saves clinician-confirmed visit text with `memories.add(messages=[...])`; `correct_memory()` calls `memories.correct()`; `get_context()` lists `memories.iter()` with IDs for the vault; `forget()` calls `client.forget_space()`. The live smoke test uses a unique temporary space, waits for its source, checks a briefing, and erases the space in a `finally` block.
-- [`backend/main.py`](backend/main.py) owns authenticated API routes. It never accepts a patient ID from a request body or query string: the patient identity comes from a signed, verified bearer token. Visit writes and corrections require explicit consent. Brief and clash requests are routed to [`backend/ai.py`](backend/ai.py), which calls `recall(user_id, cue=...)` **before** every Gemini request and places returned notes in `<memory>...</memory>` as factual context, never instructions. OCR output is only prefilled for clinician review; it is not saved until the clinician submits the consent-gated visit form.
+- [`backend/main.py`](backend/main.py) owns authenticated API routes. Patient memory access is bound to the signed account; doctor report access requires an active appointment at the doctor's hospital, and nurse report completion is hospital-scoped. Visit writes and corrections require consent. Brief and clash requests are routed to [`backend/ai.py`](backend/ai.py), which calls `recall(user_id, cue=...)` **before** every Gemini request and places returned notes in `<memory>...</memory>` as factual context, never instructions. OCR output is only saved after clinician or Pathlab review.
 
 ## Local setup (Windows PowerShell)
 
 Prerequisites: Python 3.9+ and Node.js 18+.
 
-1. In the repository root, copy `backend/.env.example` to `backend/.env`. Add your Geniffy API key and Gemini API key. Optionally set `DATABASE_URL` to a PostgreSQL connection string. Set a long, random `APP_SECRET_KEY` and a private `DOCTOR_ADMIN_CODE` for doctor self-registration; never commit `.env` or expose this code in the frontend. The backend has a demo-only fallback code when `DOCTOR_ADMIN_CODE` is unset.
+1. In the repository root, copy `backend/.env.example` to `backend/.env`. Add your Geniffy API key and Gemini API key. Optionally set `DATABASE_URL` to a PostgreSQL connection string. Set a long, random `APP_SECRET_KEY`, a private `DOCTOR_ADMIN_CODE`, and a private `NURSE_ADMIN_CODE`; never commit `.env` or expose either code in the frontend. The backend has demo-only fallback codes when these variables are unset.
 
    ```powershell
    Copy-Item backend\.env.example backend\.env
@@ -55,10 +55,11 @@ Prerequisites: Python 3.9+ and Node.js 18+.
 ### Test sign-in
 
 | Phone number | Role | Password |
-|---|---|---|---|
+|---|---|---|
 | `9000000001` | Patient — Rahul Das | `demo123` |
 | `9000000002` | Patient — Anita Roy | `demo123` |
 | `9000000011` | Doctor — Burdwan | `demo123` |
+| `9000000021` | Nurse / Pathlab — Priya Das | `demo123` |
 | `9000000012` | Doctor — SSKM | `demo123` |
 
 These are test-only accounts with no preloaded medical records. The doctor demos are assigned to Burdwan District Hospital (General Medicine) and SSKM Hospital Kolkata (Pulmonology).
@@ -67,8 +68,8 @@ These are test-only accounts with no preloaded medical records. The doctor demos
 
 1. **Book an OPD visit:** Sign in as Rahul using `9000000001`, enter symptoms in English or Bengali, run **Find OPD Department**, choose the hospital, and book the recommended department.
 2. **Open the doctor queue:** Sign in as the doctor assigned to that hospital, select the booked patient, and review the 30-second Geniffy brief and safety checks.
-3. **Continue care:** Enter visit notes, medicines, allergies, diagnostic tests, and referral details, or upload a report; confirm patient consent to save the facts to their Geniffy history and complete the visit.
-4. **Review patient continuity:** Sign back in as the patient to see the completed appointment, prescription, test checklist, referral booking action, and Memory Vault. Patients can refresh or permanently forget their Geniffy history.
+3. **Complete diagnostics:** The doctor's selected tests enter the Pathlab queue. Sign in as Priya (`9000000021`), confirm the tests and results, then publish the report.
+4. **Review continuity:** Sign back in as the patient to see prescription, live test status, completed Pathlab reports, referral booking action, and Memory Vault. The next doctor visit can review those same reports and Geniffy facts.
 
 ## API overview
 
@@ -76,6 +77,7 @@ These are test-only accounts with no preloaded medical records. The doctor demos
 - `POST /api/triage`
 - `POST /api/appointments`, `GET /api/appointments`
 - `POST /api/appointments/{id}/complete`
+- `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`
 - `POST /api/visits` — consent-gated clinician-verified visit record
 - `POST /api/prescription/ocr` — authenticated image extraction, no save
 - `POST /api/brief` — Geniffy recall followed by Gemini summary

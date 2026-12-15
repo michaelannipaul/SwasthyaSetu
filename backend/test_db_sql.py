@@ -15,6 +15,8 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         "role": "patient",
         "hospital": None,
         "department": None,
+        "phone": "9000000000",
+        "reg_no": None,
         "geniffy_space_id": "user_sample_patient",
     }
     appointment = {
@@ -28,6 +30,20 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
         "triage_summary": "General medicine review.",
         "status": "booked",
         "created_at": "2026-12-15 12:00:00",
+    }
+    lab_order = {
+        "id": 8,
+        "appointment_id": 7,
+        "patient_phone": "9000000000",
+        "patient_name": "Sample Patient",
+        "hospital": "Burdwan District Hospital",
+        "ordered_by_doctor": "Dr. Example",
+        "tests_requested": '[{"name":"CBC"}]',
+        "instructions": "",
+        "status": "completed",
+        "result_summary": "Normal",
+        "result_details": '{"checked_tests":["CBC"],"results":[]}',
+        "completed_by_nurse": "nurse_burdwan",
     }
 
     class Cursor:
@@ -50,6 +66,10 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
                 return Cursor({"id": 7})
             if "INSERT INTO appointments" in query:
                 return Cursor({"id": 7})
+            if "INSERT INTO lab_orders" in query or "UPDATE lab_orders" in query:
+                return Cursor({"id": 8})
+            if "FROM lab_orders" in query:
+                return Cursor(lab_order, [lab_order])
             if "FROM users" in query:
                 return Cursor(user)
             if "FROM appointments" in query:
@@ -72,6 +92,7 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
     )
     created_appointment = db.create_appointment(
         {
+            "patient_phone": "9000000000",
             "patient_username": "sample_patient",
             "patient_name": "Sample Patient",
             "hospital": "Burdwan District Hospital",
@@ -100,8 +121,26 @@ def test_postgres_queries_have_matching_placeholders(monkeypatch):
             "referral_reason": None,
             "doctor_notes": None,
             "completed_by_doctor": "phone_9000000011",
+            "lab_order": {
+                "appointment_id": 7,
+                "patient_phone": "9000000000",
+                "patient_name": "Sample Patient",
+                "hospital": "Burdwan District Hospital",
+                "ordered_by_doctor": "Dr. Example",
+                "tests_requested": '[{"name":"CBC"}]',
+            },
         },
     )["status"] == "booked"
+    assert db.get_lab_order(8)["id"] == 8
+    assert db.list_lab_orders(patient_phone="9000000000")[0]["id"] == 8
+    assert db.complete_lab_order(
+        8,
+        {
+            "result_summary": "Normal",
+            "result_details": '{"checked_tests":["CBC"],"results":[]}',
+            "completed_by_nurse": "nurse_burdwan",
+        },
+    )["status"] == "completed"
     assert created_user["id"] == 3
     assert created_appointment["id"] == 7
-    assert len(executed) == 9
+    assert len(executed) == 14

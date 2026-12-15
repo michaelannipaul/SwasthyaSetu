@@ -10,6 +10,7 @@ DEMO_PHONES = {
     "anita_roy": "9000000002",
     "dr_burdwan": "9000000011",
     "dr_sskm": "9000000012",
+    "nurse_burdwan": "9000000021",
 }
 
 
@@ -232,3 +233,102 @@ def test_doctor_cannot_complete_appointment_at_another_hospital():
         json={"consent": True},
     )
     assert response.status_code == 403
+
+
+def test_pathlab_order_completion_syncs_patient_and_next_doctor_visit(monkeypatch):
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    appointment = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Routine follow-up",
+            "extracted_keywords": ["follow-up"],
+            "triage_summary": "General medicine review.",
+        },
+    ).json()
+    saved_facts = []
+    monkeypatch.setattr(
+        main,
+        "remember",
+        lambda space_id, note: saved_facts.append((space_id, note)),
+    )
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+    completed_visit = client.post(
+        "/api/appointments/{}/complete".format(appointment["id"]),
+        headers=doctor_headers,
+        json={
+            "consent": True,
+            "tests_ordered": True,
+            "ordered_tests": [
+                {"name": "CBC", "instructions": "Morning sample"},
+                {"name": "Blood Sugar", "instructions": "Fasting"},
+            ],
+        },
+    )
+    assert completed_visit.status_code == 200
+
+    nurse_headers = {"Authorization": "Bearer {}".format(_token("nurse_burdwan"))}
+    pending = client.get(
+        "/api/lab-orders?hospital=Burdwan%20District%20Hospital&status=pending",
+        headers=nurse_headers,
+    )
+    assert pending.status_code == 200
+    order = next(
+        row for row in pending.json()["lab_orders"]
+        if row["appointment_id"] == appointment["id"]
+    )
+    assert order["patient_phone"] == "9000000001"
+    assert order["status"] == "pending"
+    response = client.post(
+        "/api/lab-orders/{}/complete".format(order["id"]),
+        headers=nurse_headers,
+        json={
+            "checked_tests": ["CBC", "Blood Sugar"],
+            "result_summary": "Values within the supplied reference ranges.",
+            "result_details": [
+                {
+                    "test_name": "CBC",
+                    "value": "13.2",
+                    "unit": "g/dL",
+                    "reference_range": "12-16",
+                    "findings": "Hemoglobin",
+                }
+            ],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["lab_order"]["status"] == "completed"
+    assert "Hemoglobin" in saved_facts[-1][1]
+    assert saved_facts[-1][0] == "user_rahul_das"
+    duplicate_test_warnings = main.ai._ensure_supported_alerts(
+        [], saved_facts[-1][1], "CBC", "test"
+    )
+    assert duplicate_test_warnings[0]["severity"] == "amber"
+
+    patient_reports = client.get("/api/lab-orders", headers=patient_headers)
+    completed_report = next(
+        row for row in patient_reports.json()["lab_orders"] if row["id"] == order["id"]
+    )
+    assert completed_report["result_summary"].startswith("Values within")
+    assert completed_report["result_details"]["checked_tests"] == ["CBC", "Blood Sugar"]
+
+    next_visit = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Follow-up after lab tests",
+            "extracted_keywords": ["follow-up"],
+            "triage_summary": "Review recent lab report.",
+        },
+    )
+    assert next_visit.status_code == 201
+    doctor_reports = client.get(
+        "/api/lab-orders?patient_phone=%2B91%2090000-00001",
+        headers=doctor_headers,
+    )
+    assert doctor_reports.status_code == 200
+    assert order["id"] in [row["id"] for row in doctor_reports.json()["lab_orders"]]

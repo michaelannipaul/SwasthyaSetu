@@ -42,6 +42,11 @@ def test_login_uses_phone_and_password_only():
     )
     assert profile.json()["user_id"] == "rahul_das"
     assert profile.json()["role"] == "patient"
+    extra_identity = client.post(
+        "/api/auth/login",
+        json={"phone": "9000000001", "password": "demo123", "username": "rahul_das"},
+    )
+    assert extra_identity.status_code == 422
 
 
 def test_duplicate_normalized_phone_is_rejected():
@@ -80,10 +85,10 @@ def test_doctor_signup_requires_registration_number_and_admin_code(monkeypatch):
         "role": "doctor",
         "hospital": "Burdwan District Hospital",
         "department": "General Medicine",
-        "doctor_reg_no": "WBMC-TEST",
+        "reg_no": "WBMC-TEST",
     }
     no_registration = dict(base)
-    no_registration.pop("doctor_reg_no")
+    no_registration.pop("reg_no")
     assert client.post("/api/auth/register", json=no_registration).status_code == 422
 
     invalid_code = client.post(
@@ -101,5 +106,36 @@ def test_doctor_signup_requires_registration_number_and_admin_code(monkeypatch):
     assert registered.status_code == 201
     assert "admin_code" not in registered.json()
     account = get_user_by_phone("9000000141")
-    assert account["doctor_reg_no"] == "WBMC-TEST"
+    assert account["reg_no"] == "WBMC-TEST"
     assert account["role"] == "doctor"
+
+
+def test_nurse_signup_requires_its_code_and_seeds_pathlab_department(monkeypatch):
+    monkeypatch.setenv("NURSE_ADMIN_CODE", "private-nurse-code")
+    data = {
+        "full_name": "Nurse Example",
+        "phone": "9000000142",
+        "password": "secure-password",
+        "role": "nurse",
+        "hospital": "Burdwan District Hospital",
+        "reg_no": "WBN-TEST",
+    }
+    assert client.post("/api/auth/register", json=data).status_code == 403
+    response = client.post(
+        "/api/auth/register",
+        json={**data, "admin_code": "private-nurse-code"},
+    )
+    assert response.status_code == 201
+    assert response.json()["role"] == "nurse"
+    assert "admin_code" not in response.json()
+    account = get_user_by_phone("9000000142")
+    assert account["reg_no"] == "WBN-TEST"
+    assert account["department"] == "Pathology Lab"
+
+
+def test_nurse_demo_account_is_seeded():
+    nurse = get_user_by_phone("9000000021")
+    assert nurse["role"] == "nurse"
+    assert nurse["reg_no"] == "WBN-5012"
+    assert nurse["department"] == "Pathology Lab"
+    assert nurse["geniffy_space_id"] == "phone_9000000021"

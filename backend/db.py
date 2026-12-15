@@ -1,4 +1,4 @@
-"""Persistence for accounts and OPD appointments."""
+"""Persistence for accounts, OPD appointments, and Pathlab orders."""
 
 import os
 import sqlite3
@@ -98,10 +98,11 @@ def _initialize_database() -> None:
                 username TEXT NOT NULL UNIQUE,
                 full_name TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (role IN ('patient', 'doctor')),
+                role TEXT NOT NULL CHECK (role IN ('patient', 'doctor', 'nurse')),
                 hospital TEXT,
                 department TEXT,
                 phone TEXT,
+                reg_no TEXT,
                 doctor_reg_no TEXT,
                 geniffy_space_id TEXT NOT NULL
             )""",
@@ -128,6 +129,24 @@ def _initialize_database() -> None:
                 completed_by_doctor TEXT,
                 completed_at TIMESTAMPTZ
             )""",
+            """CREATE TABLE IF NOT EXISTS lab_orders (
+                id SERIAL PRIMARY KEY,
+                appointment_id INTEGER NOT NULL,
+                patient_phone TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                hospital TEXT NOT NULL,
+                ordered_by_doctor TEXT NOT NULL,
+                tests_requested TEXT NOT NULL,
+                instructions TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'completed')),
+                result_summary TEXT NOT NULL DEFAULT '',
+                result_details TEXT NOT NULL DEFAULT '[]',
+                report_image_name TEXT,
+                completed_by_nurse TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                completed_at TIMESTAMPTZ
+            )""",
         ]
     else:
         statements = [
@@ -136,10 +155,11 @@ def _initialize_database() -> None:
                 username TEXT NOT NULL UNIQUE,
                 full_name TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (role IN ('patient', 'doctor')),
+                role TEXT NOT NULL CHECK (role IN ('patient', 'doctor', 'nurse')),
                 hospital TEXT,
                 department TEXT,
                 phone TEXT,
+                reg_no TEXT,
                 doctor_reg_no TEXT,
                 geniffy_space_id TEXT NOT NULL
             )""",
@@ -166,6 +186,24 @@ def _initialize_database() -> None:
                 completed_by_doctor TEXT,
                 completed_at TEXT
             )""",
+            """CREATE TABLE IF NOT EXISTS lab_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                appointment_id INTEGER NOT NULL,
+                patient_phone TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                hospital TEXT NOT NULL,
+                ordered_by_doctor TEXT NOT NULL,
+                tests_requested TEXT NOT NULL,
+                instructions TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'completed')),
+                result_summary TEXT NOT NULL DEFAULT '',
+                result_details TEXT NOT NULL DEFAULT '[]',
+                report_image_name TEXT,
+                completed_by_nurse TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                completed_at TEXT
+            )""",
         ]
     with _connection() as connection:
         for statement in statements:
@@ -173,7 +211,9 @@ def _initialize_database() -> None:
         if DATABASE_URL:
             migrations = [
                 ("users", "phone", "TEXT"),
+                ("users", "reg_no", "TEXT"),
                 ("users", "doctor_reg_no", "TEXT"),
+                ("appointments", "patient_phone", "TEXT"),
                 ("appointments", "prescription_medicines", "TEXT NOT NULL DEFAULT '[]'"),
                 ("appointments", "tests_ordered", "BOOLEAN NOT NULL DEFAULT FALSE"),
                 ("appointments", "ordered_tests", "TEXT NOT NULL DEFAULT '[]'"),
@@ -192,15 +232,34 @@ def _initialize_database() -> None:
                     )
                 )
             connection.execute(
+                "UPDATE users SET reg_no = doctor_reg_no "
+                "WHERE reg_no IS NULL AND doctor_reg_no IS NOT NULL"
+            )
+            connection.execute(
+                "ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check"
+            )
+            connection.execute(
+                """ALTER TABLE users ADD CONSTRAINT users_role_check
+                   CHECK (role IN ('patient', 'doctor', 'nurse'))"""
+            )
+            connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS lab_orders_patient_phone_idx ON lab_orders(patient_phone)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS lab_orders_hospital_status_idx ON lab_orders(hospital, status)"
             )
         else:
             migrations = {
                 "users": {
                     "phone": "TEXT",
+                    "reg_no": "TEXT",
                     "doctor_reg_no": "TEXT",
                 },
                 "appointments": {
+                    "patient_phone": "TEXT",
                     "prescription_medicines": "TEXT NOT NULL DEFAULT '[]'",
                     "tests_ordered": "INTEGER NOT NULL DEFAULT 0",
                     "ordered_tests": "TEXT NOT NULL DEFAULT '[]'",
@@ -228,7 +287,45 @@ def _initialize_database() -> None:
                             )
                         )
             connection.execute(
+                "UPDATE users SET reg_no = doctor_reg_no "
+                "WHERE reg_no IS NULL AND doctor_reg_no IS NOT NULL"
+            )
+            user_schema = connection.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'"
+            ).fetchone()["sql"]
+            if "nurse" not in user_schema.lower():
+                connection.execute(
+                    """CREATE TABLE users_three_roles (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            username TEXT NOT NULL UNIQUE,
+                            full_name TEXT NOT NULL,
+                            password_hash TEXT NOT NULL,
+                            role TEXT NOT NULL CHECK (role IN ('patient', 'doctor', 'nurse')),
+                            hospital TEXT,
+                            department TEXT,
+                            phone TEXT,
+                            reg_no TEXT,
+                            doctor_reg_no TEXT,
+                            geniffy_space_id TEXT NOT NULL
+                        )"""
+                    )
+                connection.execute(
+                    """INSERT INTO users_three_roles
+                           (id, username, full_name, password_hash, role, hospital, department,
+                            phone, reg_no, doctor_reg_no, geniffy_space_id)
+                           SELECT id, username, full_name, password_hash, role, hospital, department,
+                                  phone, reg_no, doctor_reg_no, geniffy_space_id FROM users"""
+                )
+                connection.execute("DROP TABLE users")
+                connection.execute("ALTER TABLE users_three_roles RENAME TO users")
+            connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS lab_orders_patient_phone_idx ON lab_orders(patient_phone)"
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS lab_orders_hospital_status_idx ON lab_orders(hospital, status)"
             )
 
     _initialized = True
@@ -258,6 +355,16 @@ def _initialize_database() -> None:
                 "WBMC-20489",
                 "phone_9000000012",
             ),
+            (
+                "nurse_burdwan",
+                "Priya Das",
+                "nurse",
+                "Burdwan District Hospital",
+                "Pathology Lab",
+                "9000000021",
+                "WBN-5012",
+                "phone_9000000021",
+            ),
         ]
         for (
             username,
@@ -266,7 +373,7 @@ def _initialize_database() -> None:
             hospital,
             department,
             phone,
-            doctor_reg_no,
+            reg_no,
             geniffy_space_id,
         ) in demo_accounts:
             password_hash = hash_password("demo123")
@@ -279,7 +386,7 @@ def _initialize_database() -> None:
                     hospital=hospital,
                     department=department,
                     phone=phone,
-                    doctor_reg_no=doctor_reg_no,
+                    reg_no=reg_no,
                     geniffy_space_id=geniffy_space_id,
                 )
             else:
@@ -291,12 +398,17 @@ def _initialize_database() -> None:
                     hospital=hospital,
                     department=department,
                     phone=phone,
-                    doctor_reg_no=doctor_reg_no,
+                    reg_no=reg_no,
                     geniffy_space_id=geniffy_space_id,
                 )
     except Exception:
         _initialized = False
         raise
+    execute(
+        """UPDATE appointments SET patient_phone = (
+               SELECT phone FROM users WHERE users.username = appointments.patient_username
+           ) WHERE patient_phone IS NULL"""
+    )
 
 
 def get_user(username: str) -> Optional[Dict[str, Any]]:
@@ -315,7 +427,7 @@ def create_user(
     hospital: Optional[str],
     department: Optional[str],
     phone: str,
-    doctor_reg_no: Optional[str],
+    reg_no: Optional[str],
     geniffy_space_id: str,
 ) -> Dict[str, Any]:
     if not _initialized:
@@ -331,8 +443,8 @@ def create_user(
                 cursor = connection.execute(
                     """INSERT INTO users
                        (username, full_name, password_hash, role, hospital, department,
-                        phone, doctor_reg_no, geniffy_space_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                        phone, reg_no, doctor_reg_no, geniffy_space_id)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (
                         username,
                         full_name,
@@ -341,7 +453,8 @@ def create_user(
                         hospital,
                         department,
                         phone,
-                        doctor_reg_no,
+                        reg_no,
+                        reg_no,
                         geniffy_space_id,
                     ),
                 )
@@ -354,8 +467,8 @@ def create_user(
             cursor = connection.execute(
                 """INSERT INTO users
                    (username, full_name, password_hash, role, hospital, department,
-                    phone, doctor_reg_no, geniffy_space_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    phone, reg_no, doctor_reg_no, geniffy_space_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     username,
                     full_name,
@@ -364,7 +477,8 @@ def create_user(
                     hospital,
                     department,
                     phone,
-                    doctor_reg_no,
+                    reg_no,
+                    reg_no,
                     geniffy_space_id,
                 ),
             )
@@ -385,12 +499,12 @@ def update_user(
     hospital: Optional[str],
     department: Optional[str],
     phone: str,
-    doctor_reg_no: Optional[str],
+    reg_no: Optional[str],
     geniffy_space_id: str,
 ) -> None:
     execute(
         """UPDATE users SET full_name = ?, password_hash = ?, role = ?, hospital = ?,
-           department = ?, phone = ?, doctor_reg_no = ?, geniffy_space_id = ?
+           department = ?, phone = ?, reg_no = ?, doctor_reg_no = ?, geniffy_space_id = ?
            WHERE username = ?""",
         (
             full_name,
@@ -399,7 +513,8 @@ def update_user(
             hospital,
             department,
             phone,
-            doctor_reg_no,
+            reg_no,
+            reg_no,
             geniffy_space_id,
             username,
         ),
@@ -410,6 +525,7 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
     if not _initialized:
         initialize_database()
     columns = (
+        "patient_phone",
         "patient_username",
         "patient_name",
         "hospital",
@@ -423,9 +539,9 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
         if DATABASE_URL:
             cursor = connection.execute(
                 """INSERT INTO appointments
-                   (patient_username, patient_name, hospital, department, symptoms_raw,
+                   (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
                     extracted_keywords, triage_summary)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 params,
             )
             appointment_id = cursor.fetchone()["id"]
@@ -436,9 +552,9 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
             )
         cursor = connection.execute(
             """INSERT INTO appointments
-               (patient_username, patient_name, hospital, department, symptoms_raw,
+               (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
                 extracted_keywords, triage_summary)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             params,
         )
         return dict(
@@ -454,6 +570,7 @@ def get_appointment(appointment_id: int) -> Optional[Dict[str, Any]]:
 
 def list_appointments(
     patient_username: Optional[str] = None,
+    patient_phone: Optional[str] = None,
     hospital: Optional[str] = None,
     status: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
@@ -462,6 +579,9 @@ def list_appointments(
     if patient_username:
         conditions.append("patient_username = ?")
         params.append(patient_username)
+    if patient_phone:
+        conditions.append("patient_phone = ?")
+        params.append(patient_phone)
     if hospital:
         conditions.append("hospital = ?")
         params.append(hospital)
@@ -506,12 +626,14 @@ def complete_appointment(
             row = cursor.fetchone()
             if row is None:
                 return None
+            if completion.get("lab_order"):
+                _insert_lab_order(connection, completion["lab_order"])
             return _row_dict(
                 connection.execute(
                     "SELECT * FROM appointments WHERE id = %s", (row["id"],)
                 ).fetchone()
             )
-        connection.execute(
+        cursor = connection.execute(
             """UPDATE appointments SET status = 'completed',
                prescription_medicines = ?, tests_ordered = ?, ordered_tests = ?,
                referred = ?, referral_hospital = ?, referral_department = ?,
@@ -520,8 +642,118 @@ def complete_appointment(
                WHERE id = ? AND status = 'booked'""",
             values,
         )
+        if cursor.rowcount and completion.get("lab_order"):
+            _insert_lab_order(connection, completion["lab_order"])
         return _row_dict(
             connection.execute(
                 "SELECT * FROM appointments WHERE id = ?", (appointment_id,)
+            ).fetchone()
+        )
+
+
+def _insert_lab_order(connection: Any, values: Dict[str, Any]) -> int:
+    if DATABASE_URL:
+        cursor = connection.execute(
+            """INSERT INTO lab_orders
+               (appointment_id, patient_phone, patient_name, hospital, ordered_by_doctor,
+                tests_requested, instructions)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (
+                values["appointment_id"],
+                values["patient_phone"],
+                values["patient_name"],
+                values["hospital"],
+                values["ordered_by_doctor"],
+                values["tests_requested"],
+                values.get("instructions", ""),
+            ),
+        )
+        return cursor.fetchone()["id"]
+    cursor = connection.execute(
+        """INSERT INTO lab_orders
+           (appointment_id, patient_phone, patient_name, hospital, ordered_by_doctor,
+            tests_requested, instructions)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (
+            values["appointment_id"],
+            values["patient_phone"],
+            values["patient_name"],
+            values["hospital"],
+            values["ordered_by_doctor"],
+            values["tests_requested"],
+            values.get("instructions", ""),
+        ),
+    )
+    return cursor.lastrowid
+
+
+def get_lab_order(order_id: int) -> Optional[Dict[str, Any]]:
+    return fetch_one("SELECT * FROM lab_orders WHERE id = ?", (order_id,))
+
+
+def list_lab_orders(
+    patient_phone: Optional[str] = None,
+    hospital: Optional[str] = None,
+    status: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    conditions = []
+    params: List[Any] = []
+    if patient_phone:
+        conditions.append("patient_phone = ?")
+        params.append(patient_phone)
+    if hospital:
+        conditions.append("hospital = ?")
+        params.append(hospital)
+    if status:
+        conditions.append("status = ?")
+        params.append(status)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    return fetch_all(
+        "SELECT * FROM lab_orders{} ORDER BY created_at DESC, id DESC".format(where),
+        tuple(params),
+    )
+
+
+def complete_lab_order(
+    order_id: int, completion: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    if not _initialized:
+        initialize_database()
+    values = (
+        completion["result_summary"],
+        completion["result_details"],
+        completion.get("report_image_name"),
+        completion["completed_by_nurse"],
+        order_id,
+    )
+    with _connection() as connection:
+        if DATABASE_URL:
+            cursor = connection.execute(
+                """UPDATE lab_orders SET status = 'completed', result_summary = %s,
+                   result_details = %s, report_image_name = %s, completed_by_nurse = %s,
+                   completed_at = CURRENT_TIMESTAMP
+                   WHERE id = %s AND status = 'pending' RETURNING id""",
+                values,
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return _row_dict(
+                connection.execute(
+                    "SELECT * FROM lab_orders WHERE id = %s", (row["id"],)
+                ).fetchone()
+            )
+        cursor = connection.execute(
+            """UPDATE lab_orders SET status = 'completed', result_summary = ?,
+               result_details = ?, report_image_name = ?, completed_by_nurse = ?,
+               completed_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND status = 'pending'""",
+            values,
+        )
+        if not cursor.rowcount:
+            return None
+        return _row_dict(
+            connection.execute(
+                "SELECT * FROM lab_orders WHERE id = ?", (order_id,)
             ).fetchone()
         )

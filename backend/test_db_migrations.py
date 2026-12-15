@@ -14,7 +14,7 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
             username TEXT NOT NULL UNIQUE,
             full_name TEXT NOT NULL,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('patient', 'doctor')),
             hospital TEXT,
             department TEXT,
             geniffy_space_id TEXT NOT NULL
@@ -39,6 +39,7 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
     monkeypatch.setattr(db, "_initialized", False)
 
     db.initialize_database()
+    monkeypatch.setattr(db, "_initialized", False)
     db.initialize_database()
 
     user_columns = {
@@ -47,7 +48,7 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
     appointment_columns = {
         row["name"] for row in connection.execute("PRAGMA table_info(appointments)")
     }
-    assert {"phone", "doctor_reg_no"} <= user_columns
+    assert {"phone", "reg_no", "doctor_reg_no"} <= user_columns
     assert {
         "prescription_medicines",
         "tests_ordered",
@@ -59,8 +60,34 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
         "doctor_notes",
         "completed_by_doctor",
         "completed_at",
+        "patient_phone",
     } <= appointment_columns
     assert connection.execute(
         "SELECT phone FROM users WHERE username = 'rahul_das'"
     ).fetchone()["phone"] == "9000000001"
+    assert connection.execute(
+        "SELECT role FROM users WHERE username = 'nurse_burdwan'"
+    ).fetchone()["role"] == "nurse"
+    assert connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'users_three_roles'"
+    ).fetchone() is None
+    lab_columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(lab_orders)")
+    }
+    assert {
+        "appointment_id",
+        "patient_phone",
+        "patient_name",
+        "hospital",
+        "ordered_by_doctor",
+        "tests_requested",
+        "instructions",
+        "status",
+        "result_summary",
+        "result_details",
+        "report_image_name",
+        "completed_by_nurse",
+        "created_at",
+        "completed_at",
+    } <= lab_columns
     connection.close()
