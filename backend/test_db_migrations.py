@@ -62,6 +62,7 @@ def test_legacy_sqlite_tables_gain_new_columns_idempotently(monkeypatch):
         "completed_by_doctor",
         "completed_at",
         "patient_phone",
+        "referred_from_appointment_id",
     } <= appointment_columns
     assert connection.execute(
         "SELECT phone FROM users WHERE username = 'rahul_das'"

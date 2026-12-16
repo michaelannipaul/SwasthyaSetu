@@ -355,6 +355,7 @@ class AppointmentRequest(BaseModel):
     symptoms_raw: str = Field(min_length=2, max_length=4000)
     extracted_keywords: List[str] = Field(default_factory=list, max_length=12)
     triage_summary: str = Field(min_length=1, max_length=1000)
+    referred_from_appointment_id: Optional[int] = Field(default=None, ge=1)
 
 
 class PrescriptionMedicine(BaseModel):
@@ -540,7 +541,10 @@ def _memory_id(user: Dict[str, Any]) -> str:
     return str(user.get("geniffy_space_id") or user["user_id"])
 
 
-def _appointment_response(appointment: Dict[str, Any]) -> Dict[str, Any]:
+def _appointment_response(
+    appointment: Dict[str, Any],
+    referral_bookings: Optional[Dict[int, int]] = None,
+) -> Dict[str, Any]:
     result = dict(appointment)
     for field in ("extracted_keywords", "prescription_medicines", "ordered_tests"):
         try:
@@ -549,6 +553,16 @@ def _appointment_response(appointment: Dict[str, Any]) -> Dict[str, Any]:
             result[field] = []
     result["tests_ordered"] = bool(result.get("tests_ordered"))
     result["referred"] = bool(result.get("referred"))
+    appointment_id = result.get("id")
+    if referral_bookings is not None and appointment_id is not None:
+        booked_id = referral_bookings.get(int(appointment_id))
+    elif result["referred"] and appointment_id is not None:
+        booked_row = db.get_referral_booking(int(appointment_id))
+        booked_id = int(booked_row["id"]) if booked_row else None
+    else:
+        booked_id = None
+    result["referral_booked"] = booked_id is not None
+    result["referral_booked_appointment_id"] = booked_id
     created_at = result.get("created_at")
     if hasattr(created_at, "isoformat"):
         result["created_at"] = created_at.isoformat()
@@ -573,8 +587,11 @@ def _iso_value(value: Any) -> str:
     return value.isoformat() if hasattr(value, "isoformat") else str(value or "")
 
 
-def _appointment_with_documents(appointment: Dict[str, Any]) -> Dict[str, Any]:
-    result = _appointment_response(appointment)
+def _appointment_with_documents(
+    appointment: Dict[str, Any],
+    referral_bookings: Optional[Dict[int, int]] = None,
+) -> Dict[str, Any]:
+    result = _appointment_response(appointment, referral_bookings=referral_bookings)
     documents = db.list_clinical_documents(appointment_id=appointment["id"])
     result["documents"] = [_document_response(item) for item in documents]
     return result
@@ -1008,18 +1025,52 @@ def book_appointment(
         raise HTTPException(status_code=422, detail="Choose a supported hospital.")
     if request.department not in DEPARTMENTS:
         raise HTTPException(status_code=422, detail="Choose a supported OPD department.")
-    appointment = db.create_appointment(
-        {
-            "patient_phone": user["phone"],
-            "patient_username": user["user_id"],
-            "patient_name": user["display_name"],
-            "hospital": request.hospital,
-            "department": request.department,
-            "symptoms_raw": request.symptoms_raw.strip(),
-            "extracted_keywords": json.dumps(request.extracted_keywords, ensure_ascii=False),
-            "triage_summary": request.triage_summary.strip(),
-        }
-    )
+    if request.referred_from_appointment_id is not None:
+        source = db.get_appointment(request.referred_from_appointment_id)
+        if not source:
+            raise HTTPException(status_code=404, detail="Source appointment not found.")
+        if source["patient_username"] != user["user_id"]:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only book referrals from your own appointments.",
+            )
+        if not (
+            source.get("referred")
+            and (source.get("referral_hospital") or source.get("referral_department"))
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="The selected appointment does not have an active referral.",
+            )
+        if db.get_referral_booking(request.referred_from_appointment_id):
+            raise HTTPException(
+                status_code=409,
+                detail="This referral OPD has already been booked.",
+            )
+    try:
+        appointment = db.create_appointment(
+            {
+                "patient_phone": user["phone"],
+                "patient_username": user["user_id"],
+                "patient_name": user["display_name"],
+                "hospital": request.hospital,
+                "department": request.department,
+                "symptoms_raw": request.symptoms_raw.strip(),
+                "extracted_keywords": json.dumps(request.extracted_keywords, ensure_ascii=False),
+                "triage_summary": request.triage_summary.strip(),
+                "referred_from_appointment_id": request.referred_from_appointment_id,
+            }
+        )
+    except Exception as exc:
+        if (
+            request.referred_from_appointment_id is not None
+            and ("unique" in str(exc).lower() or "appointments_referred_from_unique_idx" in str(exc).lower())
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="This referral OPD has already been booked.",
+            ) from exc
+        raise
     return _appointment_response(appointment)
 
 
@@ -1041,7 +1092,13 @@ def appointments(
         rows = db.list_appointments(hospital=selected_hospital, status="booked")
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
-    return {"appointments": [_appointment_with_documents(row) for row in rows]}
+    referral_bookings = db.list_referral_bookings([row["id"] for row in rows])
+    return {
+        "appointments": [
+            _appointment_with_documents(row, referral_bookings=referral_bookings)
+            for row in rows
+        ]
+    }
 
 
 @app.get("/api/patients/{patient_phone}/history")
@@ -1097,9 +1154,10 @@ async def patient_history(
         if document.get("lab_order_id") is not None:
             documents_by_lab_order.setdefault(document["lab_order_id"], []).append(document)
 
+    referral_bookings = db.list_referral_bookings([item["id"] for item in appointments])
     recent_visits = []
     for appointment in appointments:
-        response = _appointment_response(appointment)
+        response = _appointment_response(appointment, referral_bookings=referral_bookings)
         doctor = db.get_user(appointment.get("completed_by_doctor") or "")
         recent_visits.append(
             {
@@ -1118,6 +1176,8 @@ async def patient_history(
                     "hospital": response.get("referral_hospital"),
                     "department": response.get("referral_department"),
                     "reason": response.get("referral_reason"),
+                    "referral_booked": response["referral_booked"],
+                    "referral_booked_appointment_id": response["referral_booked_appointment_id"],
                 }
                 if response["referred"]
                 else None,

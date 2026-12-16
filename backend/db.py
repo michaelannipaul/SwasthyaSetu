@@ -227,7 +227,8 @@ def _initialize_database() -> None:
                 diagnosis TEXT,
                 doctor_notes TEXT,
                 completed_by_doctor TEXT,
-                completed_at TIMESTAMPTZ
+                completed_at TIMESTAMPTZ,
+                referred_from_appointment_id INTEGER
             )""",
             """CREATE TABLE IF NOT EXISTS lab_orders (
                 id SERIAL PRIMARY KEY,
@@ -314,7 +315,8 @@ def _initialize_database() -> None:
                 diagnosis TEXT,
                 doctor_notes TEXT,
                 completed_by_doctor TEXT,
-                completed_at TEXT
+                completed_at TEXT,
+                referred_from_appointment_id INTEGER
             )""",
             """CREATE TABLE IF NOT EXISTS lab_orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -384,6 +386,7 @@ def _initialize_database() -> None:
                 ("appointments", "doctor_notes", "TEXT"),
                 ("appointments", "completed_by_doctor", "TEXT"),
                 ("appointments", "completed_at", "TIMESTAMPTZ"),
+                ("appointments", "referred_from_appointment_id", "INTEGER"),
                 ("memory_sync_outbox", "idempotency_key", "TEXT"),
                 ("memory_sync_outbox", "patient_phone", "TEXT"),
                 ("memory_sync_outbox", "geniffy_space_id", "TEXT"),
@@ -500,6 +503,11 @@ def _initialize_database() -> None:
                 "CREATE INDEX IF NOT EXISTS memory_sync_outbox_ready_idx "
                 "ON memory_sync_outbox(status, created_at)"
             )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS appointments_referred_from_unique_idx "
+                "ON appointments(referred_from_appointment_id) "
+                "WHERE referred_from_appointment_id IS NOT NULL"
+            )
         else:
             migrations = {
                 "users": {
@@ -520,6 +528,7 @@ def _initialize_database() -> None:
                     "doctor_notes": "TEXT",
                     "completed_by_doctor": "TEXT",
                     "completed_at": "TEXT",
+                    "referred_from_appointment_id": "INTEGER",
                 },
             }
             for table, columns in migrations.items():
@@ -593,6 +602,11 @@ def _initialize_database() -> None:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS memory_sync_outbox_ready_idx "
                 "ON memory_sync_outbox(status, created_at)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS appointments_referred_from_unique_idx "
+                "ON appointments(referred_from_appointment_id) "
+                "WHERE referred_from_appointment_id IS NOT NULL"
             )
 
     _initialized = True
@@ -800,15 +814,16 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
         "symptoms_raw",
         "extracted_keywords",
         "triage_summary",
+        "referred_from_appointment_id",
     )
-    params = tuple(values[column] for column in columns)
+    params = tuple(values.get(column) for column in columns)
     with _connection() as connection:
         if DATABASE_URL:
             cursor = connection.execute(
                 """INSERT INTO appointments
                    (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
-                    extracted_keywords, triage_summary)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                    extracted_keywords, triage_summary, referred_from_appointment_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 params,
             )
             appointment_id = cursor.fetchone()["id"]
@@ -820,8 +835,8 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
         cursor = connection.execute(
             """INSERT INTO appointments
                (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
-                extracted_keywords, triage_summary)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                extracted_keywords, triage_summary, referred_from_appointment_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             params,
         )
         return dict(
@@ -833,6 +848,32 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
 
 def get_appointment(appointment_id: int) -> Optional[Dict[str, Any]]:
     return fetch_one("SELECT * FROM appointments WHERE id = ?", (appointment_id,))
+
+
+def get_referral_booking(source_appointment_id: int) -> Optional[Dict[str, Any]]:
+    """Return the booked appointment created from a given source referral appointment."""
+    return fetch_one(
+        "SELECT * FROM appointments WHERE referred_from_appointment_id = ?",
+        (source_appointment_id,),
+    )
+
+
+def list_referral_bookings(source_ids: List[int]) -> Dict[int, int]:
+    """Map source appointment IDs to the appointment IDs booked from their referrals."""
+    unique_ids = [int(item) for item in dict.fromkeys(source_ids) if item is not None]
+    if not unique_ids:
+        return {}
+    placeholders = ", ".join("?" for _ in unique_ids)
+    rows = fetch_all(
+        "SELECT id, referred_from_appointment_id FROM appointments "
+        "WHERE referred_from_appointment_id IN ({})".format(placeholders),
+        tuple(unique_ids),
+    )
+    return {
+        int(row["referred_from_appointment_id"]): int(row["id"])
+        for row in rows
+        if row.get("referred_from_appointment_id") is not None
+    }
 
 
 def list_appointments(

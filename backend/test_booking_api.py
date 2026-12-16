@@ -669,3 +669,76 @@ def test_clinical_document_upload_rejects_unsafe_type_and_files_over_five_mb():
     )
     assert too_many.status_code == 400
     assert main.db.get_appointment(appointment["id"])["status"] == "booked"
+
+
+def test_referral_opd_booking_is_strictly_one_time():
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+
+    source = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Persistent cough and wheezing",
+            "extracted_keywords": ["cough", "wheezing"],
+            "triage_summary": "General medicine assessment.",
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    completed = client.post(
+        "/api/appointments/{}/complete".format(source_id),
+        headers=doctor_headers,
+        json={
+            "referred": True,
+            "referral_hospital": "SSKM Hospital Kolkata",
+            "referral_department": "Pulmonology",
+            "referral_reason": "Specialist chest evaluation",
+            "consent": True,
+        },
+    )
+    assert completed.status_code == 200
+    assert completed.json()["appointment"]["referral_booked"] is False
+    assert completed.json()["appointment"]["referral_booked_appointment_id"] is None
+
+    first_booking = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "SSKM Hospital Kolkata",
+            "department": "Pulmonology",
+            "symptoms_raw": "Persistent cough and wheezing",
+            "extracted_keywords": ["cough", "wheezing"],
+            "triage_summary": "Referral: Specialist chest evaluation",
+            "referred_from_appointment_id": source_id,
+        },
+    )
+    assert first_booking.status_code == 201
+    booked_id = first_booking.json()["id"]
+
+    listing = client.get("/api/appointments", headers=patient_headers)
+    assert listing.status_code == 200
+    listed_by_id = {item["id"]: item for item in listing.json()["appointments"]}
+    assert listed_by_id[source_id]["referral_booked"] is True
+    assert listed_by_id[source_id]["referral_booked_appointment_id"] == booked_id
+
+    duplicate = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "SSKM Hospital Kolkata",
+            "department": "Pulmonology",
+            "symptoms_raw": "Persistent cough and wheezing",
+            "extracted_keywords": ["cough", "wheezing"],
+            "triage_summary": "Referral: Specialist chest evaluation",
+            "referred_from_appointment_id": source_id,
+        },
+    )
+    assert duplicate.status_code == 409
+    assert "already been booked" in duplicate.json()["detail"].lower()
+
+    after_duplicate = client.get("/api/appointments", headers=patient_headers)
+    assert len(after_duplicate.json()["appointments"]) == 2

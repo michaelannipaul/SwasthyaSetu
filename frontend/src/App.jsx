@@ -60,7 +60,7 @@ const TEXT = {
     referralReason: "Referral reason", reviewCheck: "Geniffy safety check",
     addAfterReview: "Add after reviewing warning", cancelReview: "Cancel",
     prescriptionCard: "Digital prescription & care card", testChecklist: "Patient test checklist",
-    referralBanner: "Referral", bookReferred: "Book referred OPD",
+    referralBanner: "Referral", bookReferred: "Book referred OPD", referralBooked: "OPD booked",
     noPrescription: "No prescription details recorded.", noTests: "No tests ordered.",
     report: "Prescription or lab report", completeVisit: "Save visit and queue memory sync",
     consent: "I confirm the patient agreed to save these visit facts to their Geniffy history.",
@@ -163,7 +163,7 @@ const TEXT = {
     addAfterReview: "সতর্কতা পর্যালোচনা করে যোগ করুন", cancelReview: "বাতিল",
     prescriptionCard: "ডিজিটাল প্রেসক্রিপশন ও কেয়ার কার্ড",
     testChecklist: "রোগীর পরীক্ষা তালিকা", referralBanner: "রেফারেল",
-    bookReferred: "রেফার করা OPD বুক করুন", noPrescription: "প্রেসক্রিপশনের তথ্য নেই।",
+    bookReferred: "রেফার করা OPD বুক করুন", referralBooked: "OPD বুক করা হয়েছে", noPrescription: "প্রেসক্রিপশনের তথ্য নেই।",
     noTests: "কোনো পরীক্ষা দেওয়া হয়নি।",
     report: "প্রেসক্রিপশন বা ল্যাব রিপোর্ট", completeVisit: "ভিজিট সংরক্ষণ ও মেমরি সিঙ্ক কিউ করুন",
     consent: "রোগী এই তথ্য Geniffy-তে সংরক্ষণে সম্মতি দিয়েছেন বলে নিশ্চিত করছি।",
@@ -669,9 +669,10 @@ export default function App() {
   }
 
   async function bookReferral(appointment) {
+    if (appointment.referral_booked || busy === "referral") return;
     setBusy("referral");
     try {
-      await request("/api/appointments", {
+      const created = await request("/api/appointments", {
         method: "POST",
         body: JSON.stringify({
           hospital: appointment.referral_hospital,
@@ -679,8 +680,14 @@ export default function App() {
           symptoms_raw: appointment.symptoms_raw || appointment.referral_reason,
           extracted_keywords: appointment.extracted_keywords || [],
           triage_summary: `Referral: ${appointment.referral_reason} (from ${appointment.hospital}, ${appointment.department})`,
+          referred_from_appointment_id: appointment.id,
         }),
       });
+      setAppointments((prev) => prev.map((item) => (
+        item.id === appointment.id
+          ? { ...item, referral_booked: true, referral_booked_appointment_id: created?.id ?? item.referral_booked_appointment_id }
+          : item
+      )));
       setHospital(appointment.referral_hospital);
       setDepartment(appointment.referral_department);
       setToast(language === "bn" ? "রেফার করা OPD বুক হয়েছে।" : "Referred OPD booked.");
@@ -1347,10 +1354,20 @@ export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument
         <h4>{t.prescribedMeds}</h4>
         {medicines.length ? <ul className="care-medicine-list">{medicines.map((item, index) => <li key={`${item.name}-${index}`}><b>{item.name}</b><span>{[item.dose, item.timing, item.duration].filter(Boolean).join(" · ")}</span></li>)}</ul> : <p className="empty-note">{t.noPrescription}</p>}
         {appointment.tests_ordered && <section className="patient-tests"><h4>{t.testChecklist}</h4>{tests.length ? <CareTestChecklist tests={tests} labOrder={labOrder} t={t} /> : <p className="empty-note">{t.noTests}</p>}</section>}
-        {appointment.referred && <div className="referral-banner">
-          <div><b>{t.referralBanner}: {appointment.referral_hospital} · {appointment.referral_department}</b><p>{appointment.referral_reason}</p></div>
-          <button className="button primary" onClick={() => onBookReferred(appointment)} disabled={busy === "referral"}>{busy === "referral" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />}{t.bookReferred}</button>
-        </div>}
+        {appointment.referred && (() => {
+          const referralBooked = Boolean(appointment.referral_booked);
+          return <div className="referral-banner">
+            <div><b>{t.referralBanner}: {appointment.referral_hospital} · {appointment.referral_department}</b><p>{appointment.referral_reason}</p></div>
+            <button
+              className={`button ${referralBooked ? "referral-booked" : "primary"}`}
+              onClick={() => onBookReferred(appointment)}
+              disabled={referralBooked || busy === "referral"}
+            >
+              {!referralBooked && busy === "referral" ? <LoaderCircle size={15} className="spin" /> : <CheckCircle2 size={15} />}
+              {referralBooked ? t.referralBooked : t.bookReferred}
+            </button>
+          </div>;
+        })()}
         <DocumentLinks documents={appointment.documents} t={t} onOpenDocument={onOpenDocument} />
       </div>}
     </article>

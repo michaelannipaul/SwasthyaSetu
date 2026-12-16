@@ -105,6 +105,9 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
       pdfBadge: "PDF",
       openNewTab: "Open in new tab",
       noTests: "No tests",
+      referralBanner: "Referral",
+      bookReferred: "Book referred OPD",
+      referralBooked: "OPD booked",
     };
     const prescription = {
       id: 11,
@@ -142,6 +145,58 @@ test("Patient, Nurse/Pathlab, and Doctor document views render their actions", a
     }));
     assert.match(patientBooking, /visit\.pdf/);
     assert.match(patientBooking, /PDF/);
+
+    const openReferralCard = render(React.createElement(AppointmentCard, {
+      appointment: {
+        id: 20,
+        status: "completed",
+        hospital: "Burdwan District Hospital",
+        department: "General Medicine",
+        created_at: "2026-12-15T10:00:00",
+        symptoms_raw: "Cough",
+        extracted_keywords: [],
+        prescription_medicines: [],
+        ordered_tests: [],
+        referred: true,
+        referral_hospital: "SSKM Hospital Kolkata",
+        referral_department: "Pulmonology",
+        referral_reason: "Specialist chest evaluation",
+        referral_booked: false,
+        documents: [],
+      },
+      t,
+      onBookReferred: () => {},
+      onOpenDocument: openDocument,
+      busy: "",
+      labOrders: [],
+    }));
+    assert.match(openReferralCard, /<button class="button primary">.*Book referred OPD<\/button>/);
+
+    const bookedReferralCard = render(React.createElement(AppointmentCard, {
+      appointment: {
+        id: 20,
+        status: "completed",
+        hospital: "Burdwan District Hospital",
+        department: "General Medicine",
+        created_at: "2026-12-15T10:00:00",
+        symptoms_raw: "Cough",
+        extracted_keywords: [],
+        prescription_medicines: [],
+        ordered_tests: [],
+        referred: true,
+        referral_hospital: "SSKM Hospital Kolkata",
+        referral_department: "Pulmonology",
+        referral_reason: "Specialist chest evaluation",
+        referral_booked: true,
+        documents: [],
+      },
+      t,
+      onBookReferred: () => {},
+      onOpenDocument: openDocument,
+      busy: "",
+      labOrders: [],
+    }));
+    assert.match(bookedReferralCard, /<button class="button referral-booked" disabled="">.*OPD booked<\/button>/);
 
     const patientLabReport = render(React.createElement(LabReportCard, {
       order: {
