@@ -41,6 +41,7 @@ from auth import (  # noqa: E402
     current_user,
     hash_password,
     issue_token,
+    normalize_abha_id,
     normalize_phone_number,
 )
 from memory import (  # noqa: E402
@@ -342,6 +343,12 @@ ALLOWED_CLINICAL_DOCUMENT_TYPES = {
 }
 
 
+class LinkAbhaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    abha_id: str = Field(min_length=1, max_length=30)
+
+
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -358,6 +365,7 @@ class RegisterRequest(BaseModel):
     department: Optional[str] = Field(default=None, max_length=100)
     reg_no: Optional[str] = Field(default=None, max_length=100)
     admin_code: Optional[str] = Field(default=None, max_length=200)
+    abha_id: Optional[str] = Field(default=None, max_length=30)
 
     @model_validator(mode="after")
     def validate_role_details(self) -> "RegisterRequest":
@@ -1053,6 +1061,7 @@ def login(request: LoginRequest) -> Dict[str, Any]:
         "display_name": account["display_name"],
         "role": account["role"],
         "phone": account["phone"],
+        "abha_id": account.get("abha_id"),
         "hospital": account.get("hospital"),
         "department": account.get("department"),
     }
@@ -1080,6 +1089,14 @@ def register(request: RegisterRequest) -> Dict[str, Any]:
             raise HTTPException(status_code=403, detail="Clinical staff registration code is invalid.")
     if db.get_user_by_phone(phone):
         raise HTTPException(status_code=409, detail="That phone number is already registered.")
+    normalized_abha: Optional[str] = None
+    if request.role == "patient" and request.abha_id and request.abha_id.strip():
+        try:
+            normalized_abha = normalize_abha_id(request.abha_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if db.get_user_by_abha(normalized_abha):
+            raise HTTPException(status_code=409, detail="That ABHA ID is already linked to another account.")
     username = "phone_{}".format(phone)
     try:
         account = db.create_user(
@@ -1100,6 +1117,7 @@ def register(request: RegisterRequest) -> Dict[str, Any]:
                 else None
             ),
             geniffy_space_id="phone_{}".format(phone),
+            abha_id=normalized_abha,
         )
     except db.UsernameAlreadyExists as exc:
         raise HTTPException(status_code=409, detail="That phone number is already registered.") from exc
@@ -1110,8 +1128,28 @@ def register(request: RegisterRequest) -> Dict[str, Any]:
         "display_name": account["full_name"],
         "role": account["role"],
         "phone": account["phone"],
+        "abha_id": account.get("abha_id"),
         "hospital": account.get("hospital"),
         "department": account.get("department"),
+    }
+
+
+@app.post("/api/auth/abha")
+def link_abha(
+    request: LinkAbhaRequest, user: Dict[str, Any] = Depends(current_user)
+) -> Dict[str, Any]:
+    _require_role(user, "patient")
+    try:
+        normalized_abha = normalize_abha_id(request.abha_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    existing = db.get_user_by_abha(normalized_abha)
+    if existing and existing["username"] != user["user_id"]:
+        raise HTTPException(status_code=409, detail="That ABHA ID is already linked to another account.")
+    updated = db.update_user_abha_id(user["user_id"], normalized_abha)
+    return {
+        "status": "linked",
+        "abha_id": updated.get("abha_id") if updated else normalized_abha,
     }
 
 
@@ -1459,6 +1497,7 @@ async def patient_history(
         "patient": {
             "phone": normalized_phone,
             "full_name": patient["full_name"],
+            "abha_id": patient.get("abha_id"),
         },
         "latest_highlights": highlights,
         "recent_visits": recent_visits,

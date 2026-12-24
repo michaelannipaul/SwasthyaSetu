@@ -68,6 +68,14 @@ def normalize_phone_number(phone: str) -> str:
     return normalized
 
 
+def normalize_abha_id(abha_id: str) -> str:
+    """Normalize and validate a 14-digit ABHA (Ayushman Bharat Health Account) ID."""
+    normalized = re.sub(r"[\s-]", "", abha_id.strip())
+    if not re.fullmatch(r"[0-9]{14}", normalized):
+        raise ValueError("Enter a valid 14-digit ABHA ID.")
+    return normalized
+
+
 def authenticate(phone: str, password: str) -> Optional[Dict[str, Any]]:
     try:
         normalized_phone = normalize_phone_number(phone)
@@ -81,6 +89,7 @@ def authenticate(phone: str, password: str) -> Optional[Dict[str, Any]]:
         "display_name": account["full_name"],
         "role": account["role"],
         "phone": account["phone"],
+        "abha_id": account.get("abha_id"),
         "hospital": account.get("hospital"),
         "department": account.get("department"),
         "geniffy_space_id": account["geniffy_space_id"],
@@ -129,6 +138,7 @@ def current_user(
         "display_name": account["full_name"],
         "role": account["role"],
         "phone": account["phone"],
+        "abha_id": account.get("abha_id"),
         "hospital": account.get("hospital"),
         "department": account.get("department"),
         "geniffy_space_id": account["geniffy_space_id"],

@@ -139,3 +139,39 @@ def test_nurse_demo_account_is_seeded():
     assert nurse["reg_no"] == "WBN-5012"
     assert nurse["department"] == "Pathology Lab"
     assert nurse["geniffy_space_id"] == "phone_9000000021"
+
+
+def test_patient_can_link_14_digit_abha_id():
+    login = client.post(
+        "/api/auth/login",
+        json={"phone": "9000000001", "password": "demo123"},
+    )
+    assert login.status_code == 200
+    headers = {"Authorization": "Bearer {}".format(login.json()["access_token"])}
+
+    invalid = client.post("/api/auth/abha", headers=headers, json={"abha_id": "12345"})
+    assert invalid.status_code == 422
+
+    linked = client.post(
+        "/api/auth/abha",
+        headers=headers,
+        json={"abha_id": "91-1234-5678-9012"},
+    )
+    assert linked.status_code == 200
+    assert linked.json()["abha_id"] == "91123456789012"
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["abha_id"] == "91123456789012"
+
+    other_login = client.post(
+        "/api/auth/login",
+        json={"phone": "9000000002", "password": "demo123"},
+    )
+    other_headers = {"Authorization": "Bearer {}".format(other_login.json()["access_token"])}
+    duplicate = client.post(
+        "/api/auth/abha",
+        headers=other_headers,
+        json={"abha_id": "91123456789012"},
+    )
+    assert duplicate.status_code == 409

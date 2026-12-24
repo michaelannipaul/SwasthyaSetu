@@ -203,6 +203,7 @@ def _initialize_database() -> None:
                 phone TEXT,
                 reg_no TEXT,
                 doctor_reg_no TEXT,
+                abha_id VARCHAR(14),
                 geniffy_space_id TEXT NOT NULL
             )""",
             """CREATE TABLE IF NOT EXISTS appointments (
@@ -312,6 +313,7 @@ def _initialize_database() -> None:
                 phone TEXT,
                 reg_no TEXT,
                 doctor_reg_no TEXT,
+                abha_id TEXT,
                 geniffy_space_id TEXT NOT NULL
             )""",
             """CREATE TABLE IF NOT EXISTS appointments (
@@ -416,6 +418,7 @@ def _initialize_database() -> None:
                 ("users", "phone", "TEXT"),
                 ("users", "reg_no", "TEXT"),
                 ("users", "doctor_reg_no", "TEXT"),
+                ("users", "abha_id", "VARCHAR(14)"),
                 ("appointments", "patient_phone", "TEXT"),
                 ("appointments", "prescription_medicines", "TEXT NOT NULL DEFAULT '[]'"),
                 ("appointments", "tests_ordered", "BOOLEAN NOT NULL DEFAULT FALSE"),
@@ -528,6 +531,10 @@ def _initialize_database() -> None:
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
             )
             connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_abha_id_unique_idx "
+                "ON users(abha_id) WHERE abha_id IS NOT NULL"
+            )
+            connection.execute(
                 "CREATE INDEX IF NOT EXISTS lab_orders_patient_phone_idx ON lab_orders(patient_phone)"
             )
             connection.execute(
@@ -560,6 +567,7 @@ def _initialize_database() -> None:
                     "phone": "TEXT",
                     "reg_no": "TEXT",
                     "doctor_reg_no": "TEXT",
+                    "abha_id": "TEXT",
                 },
                 "appointments": {
                     "patient_phone": "TEXT",
@@ -615,21 +623,26 @@ def _initialize_database() -> None:
                             phone TEXT,
                             reg_no TEXT,
                             doctor_reg_no TEXT,
+                            abha_id TEXT,
                             geniffy_space_id TEXT NOT NULL
                         )"""
                     )
                 connection.execute(
                     """INSERT INTO users_three_roles
                            (id, username, full_name, password_hash, role, hospital, department,
-                            phone, reg_no, doctor_reg_no, geniffy_space_id)
+                            phone, reg_no, doctor_reg_no, abha_id, geniffy_space_id)
                            SELECT id, username, full_name, password_hash, role, hospital, department,
-                                  phone, reg_no, doctor_reg_no, geniffy_space_id FROM users"""
+                                  phone, reg_no, doctor_reg_no, abha_id, geniffy_space_id FROM users"""
                 )
                 connection.execute("DROP TABLE users")
                 connection.execute("ALTER TABLE users_three_roles RENAME TO users")
             _migrate_sqlite_memory_outbox(connection)
             connection.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx ON users(phone)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_abha_id_unique_idx "
+                "ON users(abha_id) WHERE abha_id IS NOT NULL"
             )
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS lab_orders_patient_phone_idx ON lab_orders(patient_phone)"
@@ -750,6 +763,18 @@ def get_user_by_phone(phone: str) -> Optional[Dict[str, Any]]:
     return fetch_one("SELECT * FROM users WHERE phone = ?", (phone,))
 
 
+def get_user_by_abha(abha_id: str) -> Optional[Dict[str, Any]]:
+    return fetch_one("SELECT * FROM users WHERE abha_id = ?", (abha_id,))
+
+
+def update_user_abha_id(username: str, abha_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    execute(
+        "UPDATE users SET abha_id = ? WHERE username = ?",
+        (abha_id, username),
+    )
+    return get_user(username)
+
+
 def create_user(
     username: str,
     full_name: str,
@@ -760,6 +785,7 @@ def create_user(
     phone: str,
     reg_no: Optional[str],
     geniffy_space_id: str,
+    abha_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     if not _initialized:
         initialize_database()
@@ -774,8 +800,8 @@ def create_user(
                 cursor = connection.execute(
                     """INSERT INTO users
                        (username, full_name, password_hash, role, hospital, department,
-                        phone, reg_no, doctor_reg_no, geniffy_space_id)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                        phone, reg_no, doctor_reg_no, abha_id, geniffy_space_id)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                     (
                         username,
                         full_name,
@@ -786,6 +812,7 @@ def create_user(
                         phone,
                         reg_no,
                         reg_no,
+                        abha_id,
                         geniffy_space_id,
                     ),
                 )
@@ -798,8 +825,8 @@ def create_user(
             cursor = connection.execute(
                 """INSERT INTO users
                    (username, full_name, password_hash, role, hospital, department,
-                    phone, reg_no, doctor_reg_no, geniffy_space_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    phone, reg_no, doctor_reg_no, abha_id, geniffy_space_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     username,
                     full_name,
@@ -810,6 +837,7 @@ def create_user(
                     phone,
                     reg_no,
                     reg_no,
+                    abha_id,
                     geniffy_space_id,
                 ),
             )

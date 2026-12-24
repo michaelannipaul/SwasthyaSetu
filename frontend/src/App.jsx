@@ -71,6 +71,12 @@ const TEXT = {
     pathlabHeading: "Pathology Lab",
     staffDirectoryEmpty: "Hospital staff directory unavailable. Make sure the backend is running.",
     retryDirectory: "Retry",
+    abhaOptional: "ABHA ID (optional, 14 digits)",
+    abhaLinkTitle: "ABHA Health ID (ABDM Ready)",
+    abhaLinkDesc: "Link your 14-digit Ayushman Bharat Health Account for national hospital continuity.",
+    abhaLinked: "Linked",
+    abhaLinkAction: "Link ABHA ID",
+    abhaPlaceholder: "e.g. 91-1234-5678-9012",
     referralSpecialist: "Target specialist", anySpecialist: "Any available specialist in department",
     clinicalSupportNote: "Clinical decision support — verify with clinician judgment.",
     specialistExam: "Specialist examination", briefLensSuffix: "Brief",
@@ -184,6 +190,12 @@ const TEXT = {
     pathlabHeading: "প্যাথলজি ল্যাব",
     staffDirectoryEmpty: "হাসপাতালের তালিকা লোড করা যায়নি। ব্যাকএন্ড চালু আছে কিনা দেখুন।",
     retryDirectory: "আবার চেষ্টা করুন",
+    abhaOptional: "আভা (ABHA) আইডি (ঐচ্ছিক, ১৪ সংখ্যা)",
+    abhaLinkTitle: "আভা (ABHA) হেলথ আইডি (ABDM প্রস্তুত)",
+    abhaLinkDesc: "জাতীয় স্বাস্থ্য সংযোগের জন্য আপনার ১৪-সংখ্যার ABHA আইডি যুক্ত করুন।",
+    abhaLinked: "যুক্ত",
+    abhaLinkAction: "ABHA আইডি যুক্ত করুন",
+    abhaPlaceholder: "যেমন 91-1234-5678-9012",
     referralSpecialist: "লক্ষ্য বিশেষজ্ঞ", anySpecialist: "বিভাগের যেকোনো উপলব্ধ বিশেষজ্ঞ",
     clinicalSupportNote: "ক্লিনিক্যাল সিদ্ধান্ত সহায়তা — চিকিৎসকের বিচারে যাচাই করুন।",
     specialistExam: "বিশেষজ্ঞ পরীক্ষা", briefLensSuffix: "ব্রিফ",
@@ -259,6 +271,13 @@ const TEXT = {
   },
 };
 
+function formatAbhaId(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length === 14
+    ? `${digits.slice(0, 2)}-${digits.slice(2, 6)}-${digits.slice(6, 10)}-${digits.slice(10, 14)}`
+    : String(value || "");
+}
+
 function splitList(value) {
   return value.split(/\r?\n|,/).map((part) => part.trim()).filter(Boolean);
 }
@@ -308,8 +327,9 @@ export default function App() {
   const [form, setForm] = useState({
     phone: "9000000001", password: "demo123", full_name: "",
     role: "patient", hospital: HOSPITALS[0], department: DEPARTMENTS[0],
-    reg_no: "", admin_code: "",
+    reg_no: "", admin_code: "", abha_id: "",
   });
+  const [abhaDraft, setAbhaDraft] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
   const [symptoms, setSymptoms] = useState("");
@@ -470,9 +490,11 @@ export default function App() {
       display_name: data.display_name,
       role: data.role,
       phone: data.phone,
+      abha_id: data.abha_id || null,
       hospital: data.hospital,
       department: data.department,
     });
+    setAbhaDraft(data.abha_id ? formatAbhaId(data.abha_id) : "");
   }
 
   async function submitAuth(event) {
@@ -485,6 +507,7 @@ export default function App() {
         : {
           phone: form.phone, password: form.password, full_name: form.full_name,
           role: form.role,
+          ...(form.role === "patient" && form.abha_id.trim() ? { abha_id: form.abha_id.trim() } : {}),
           ...(form.role === "doctor" ? {
             hospital: form.hospital, department: form.department,
             reg_no: form.reg_no, admin_code: form.admin_code,
@@ -517,6 +540,24 @@ export default function App() {
     setBrief(null);
     setSelectedLabOrder(null);
     setDocumentPreview(null);
+  }
+
+  async function linkAbhaId(event) {
+    event.preventDefault();
+    setBusy("abha");
+    try {
+      const result = await request("/api/auth/abha", {
+        method: "POST",
+        body: JSON.stringify({ abha_id: abhaDraft }),
+      });
+      setProfile((prev) => (prev ? { ...prev, abha_id: result.abha_id } : prev));
+      setAbhaDraft(formatAbhaId(result.abha_id));
+      setToast(language === "bn" ? "ABHA আইডি যুক্ত হয়েছে।" : "14-digit ABHA ID linked.");
+    } catch (error) {
+      setToast(error.message);
+    } finally {
+      setBusy("");
+    }
   }
 
   async function findDepartment(event) {
@@ -987,6 +1028,9 @@ export default function App() {
             {authMode === "create" && <>
               <label>{t.fullName}<input value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required /></label>
               <label>{t.role}<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}><option value="patient">{t.patient}</option><option value="doctor">{t.doctor}</option><option value="nurse">{t.nurse}</option></select></label>
+              {form.role === "patient" && (
+                <label>{t.abhaOptional}<input inputMode="numeric" placeholder={t.abhaPlaceholder} value={form.abha_id} onChange={(event) => setForm({ ...form, abha_id: event.target.value })} /></label>
+              )}
               {form.role === "doctor" && <>
                 <label>{t.doctorRegNo}<input value={form.reg_no} onChange={(event) => setForm({ ...form, reg_no: event.target.value })} required /></label>
                 <label>{t.adminCode}<input type="password" autoComplete="off" value={form.admin_code} onChange={(event) => setForm({ ...form, admin_code: event.target.value })} required /></label>
@@ -1182,6 +1226,28 @@ export default function App() {
                 {patientHistory ? <ClinicalHistoryPanel history={patientHistory} t={t} onOpenDocument={openDocument} /> : <EmptyState text={t.loading} />}
               </section>
               <section className="content-card memory-card">
+              <div className="abha-card">
+                <div className="abha-card-head">
+                  <div>
+                    <b>{t.abhaLinkTitle}</b>
+                    <small>{t.abhaLinkDesc}</small>
+                  </div>
+                  {profile.abha_id && <span className="abha-badge">{t.abhaLinked}: {formatAbhaId(profile.abha_id)}</span>}
+                </div>
+                <form className="abha-form" onSubmit={linkAbhaId}>
+                  <input
+                    inputMode="numeric"
+                    placeholder={t.abhaPlaceholder}
+                    value={abhaDraft}
+                    onChange={(event) => setAbhaDraft(event.target.value)}
+                    required
+                  />
+                  <button type="submit" className="button secondary" disabled={busy === "abha"}>
+                    {busy === "abha" ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}
+                    {t.abhaLinkAction}
+                  </button>
+                </form>
+              </div>
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
               {memories.length ? <div className="memory-list">{memories.map((item, index) => <article className="memory-row" key={item.id ?? index}><div className="memory-dot"><Activity size={15} /></div><div className="memory-body"><p>{item.text || item.content || item.fact || item.statement || JSON.stringify(item)}</p><div className="memory-meta">{item.date && <span>{item.date}</span>}{item.status && <span>{item.status}</span>}</div></div></article>)}</div> : <EmptyState text={memories.length === 0 ? t.noMemories : t.loading} />}
               <div className="forget-zone"><div><b>{t.forget}</b><span>{t.forgetConfirm}</span></div><button className="button danger-outline" onClick={forgetMemory} disabled={busy === "forget"}><Trash2 size={15} />{t.forget}</button></div>
@@ -1795,7 +1861,7 @@ function ClinicalHighlights({ highlights, t }) {
 export function ClinicalHistoryPanel({ history, t, onOpenDocument }) {
   if (!history) return null;
   return <section className="clinical-history">
-    <div className="history-heading"><h3>{t.history}</h3><span>{history.patient?.full_name}</span></div>
+    <div className="history-heading"><h3>{t.history}</h3><span>{history.patient?.full_name}{history.patient?.abha_id ? ` · ABHA ${formatAbhaId(history.patient.abha_id)}` : ""}</span></div>
     {history.recent_visits?.length ? <div className="history-timeline">
       {history.recent_visits.map((visit, index) => <article className={`history-visit ${index === 0 ? "latest" : ""}`} key={visit.appointment_id}>
         <div className="history-visit-heading">

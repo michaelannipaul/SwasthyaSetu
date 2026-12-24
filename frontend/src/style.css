@@ -3520,6 +3520,14 @@ textarea:focus {
   .topbar .brand-mark-logo { width: 30px; height: 30px; border-radius: 8px; }
 }
 .brand-logo-img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+.abha-card { padding: 12px 14px; margin-bottom: 16px; border: 1px solid #cce3e6; border-radius: 10px; background: #f3fafb; display: grid; gap: 10px; }
+.abha-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.abha-card-head > div { display: grid; gap: 2px; }
+.abha-card-head b { font-size: 13px; color: #163744; }
+.abha-card-head small { font-size: 10px; color: #4e6976; }
+.abha-badge { padding: 4px 10px; border-radius: 999px; background: #e2f5ec; color: #166a3c; border: 1px solid #b6e3ca; font-size: 10px; font-weight: 700; }
+.abha-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.abha-form input { flex: 1; min-width: 180px; padding: 9px 11px; font-size: 12px; }
 .corner-staff-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #cce3e6; background: #f2f9fa; color: #087e83; font-size: 11px; font-weight: 700; cursor: pointer; transition: .15s; }
 .corner-staff-button:hover { background: #e5f4f5; border-color: #087e83; }
 .inline-staff-icon { display: inline; vertical-align: -2px; color: #087e83; margin-right: 4px; }
