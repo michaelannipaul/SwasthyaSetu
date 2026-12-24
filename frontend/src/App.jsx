@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity, AlertCircle, CheckCircle2, Clock3, Download, FileText, Image as ImageIcon,
-  HeartPulse, Hospital, Languages, LoaderCircle, LockKeyhole, LogOut, Menu,
-  RefreshCw, ShieldCheck, Stethoscope, Trash2, Upload, UserRound, X,
+  HeartPulse, Hospital, Languages, LoaderCircle, LockKeyhole, LogOut, Menu, Mic,
+  RefreshCw, ShieldCheck, Square, Stethoscope, Trash2, Upload, UserRound, X,
 } from "lucide-react";
 import { apiError } from "./apiError.js";
 import {
@@ -77,6 +77,11 @@ const TEXT = {
     abhaLinked: "Linked",
     abhaLinkAction: "Link ABHA ID",
     abhaPlaceholder: "e.g. 91-1234-5678-9012",
+    voiceSpeak: "Speak (EN / বাংলা)",
+    voiceStop: "Stop & transcribe",
+    voiceTranscribing: "Transcribing...",
+    voiceUnsupported: "Microphone recording is not supported in this browser.",
+    voiceDenied: "Allow microphone access to speak your symptoms.",
     referralSpecialist: "Target specialist", anySpecialist: "Any available specialist in department",
     clinicalSupportNote: "Clinical decision support — verify with clinician judgment.",
     specialistExam: "Specialist examination", briefLensSuffix: "Brief",
@@ -196,6 +201,11 @@ const TEXT = {
     abhaLinked: "যুক্ত",
     abhaLinkAction: "ABHA আইডি যুক্ত করুন",
     abhaPlaceholder: "যেমন 91-1234-5678-9012",
+    voiceSpeak: "বলুন (বাংলা / EN)",
+    voiceStop: "থামুন ও লিখুন",
+    voiceTranscribing: "শোনা হচ্ছে...",
+    voiceUnsupported: "এই ব্রাউজারে মাইক্রোফোন রেকর্ডিং সমর্থিত নয়।",
+    voiceDenied: "উপসর্গ বলার জন্য মাইক্রোফোনের অনুমতি দিন।",
     referralSpecialist: "লক্ষ্য বিশেষজ্ঞ", anySpecialist: "বিভাগের যেকোনো উপলব্ধ বিশেষজ্ঞ",
     clinicalSupportNote: "ক্লিনিক্যাল সিদ্ধান্ত সহায়তা — চিকিৎসকের বিচারে যাচাই করুন।",
     specialistExam: "বিশেষজ্ঞ পরীক্ষা", briefLensSuffix: "ব্রিফ",
@@ -332,6 +342,8 @@ export default function App() {
   const [abhaDraft, setAbhaDraft] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState("");
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef(null);
   const [symptoms, setSymptoms] = useState("");
   const [triage, setTriage] = useState(null);
   const [hospital, setHospital] = useState(HOSPITALS[0]);
@@ -557,6 +569,57 @@ export default function App() {
       setToast(error.message);
     } finally {
       setBusy("");
+    }
+  }
+
+  async function toggleVoiceSymptoms() {
+    if (recording) {
+      mediaRecorderRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    const mediaDevices = window.navigator?.mediaDevices;
+    const Recorder = window.MediaRecorder;
+    if (!mediaDevices?.getUserMedia || !Recorder) {
+      setToast(t.voiceUnsupported);
+      return;
+    }
+    try {
+      const stream = await mediaDevices.getUserMedia({ audio: true });
+      const chunks = [];
+      const recorder = new Recorder(stream);
+      mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        if (!chunks.length) return;
+        const mimeType = recorder.mimeType || "audio/webm";
+        const audioBlob = new window.Blob(chunks, { type: mimeType });
+        const body = new FormData();
+        body.append("audio", audioBlob, "symptoms.webm");
+        body.append("language", language);
+        setBusy("transcribe");
+        try {
+          const result = await request("/api/triage/transcribe", {
+            method: "POST",
+            body,
+          });
+          const transcript = String(result?.transcript || "").trim();
+          if (transcript) {
+            setSymptoms((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          }
+        } catch (error) {
+          setToast(error.message);
+        } finally {
+          setBusy("");
+        }
+      };
+      recorder.start();
+      setRecording(true);
+    } catch {
+      setToast(t.voiceDenied);
     }
   }
 
@@ -1168,7 +1231,13 @@ export default function App() {
               <SectionTitle icon={<Activity size={20} />} title={t.triageTitle} />
               <form className="triage-form" onSubmit={findDepartment}>
                 <label className="field">{t.symptoms}<textarea rows="4" placeholder={t.symptomHint} value={symptoms} onChange={(event) => setSymptoms(event.target.value)} required /></label>
-                <button className="button primary" disabled={busy === "triage"}>{busy === "triage" ? <LoaderCircle className="spin" size={16} /> : <Stethoscope size={16} />}{t.findDepartment}</button>
+                <div className="triage-actions">
+                  <button type="button" className={`button ${recording ? "danger-outline" : "secondary"}`} onClick={toggleVoiceSymptoms} disabled={busy === "transcribe" || busy === "triage"}>
+                    {busy === "transcribe" ? <LoaderCircle className="spin" size={16} /> : recording ? <Square size={15} /> : <Mic size={16} />}
+                    {busy === "transcribe" ? t.voiceTranscribing : recording ? t.voiceStop : t.voiceSpeak}
+                  </button>
+                  <button className="button primary" disabled={busy === "triage" || recording}>{busy === "triage" ? <LoaderCircle className="spin" size={16} /> : <Stethoscope size={16} />}{t.findDepartment}</button>
+                </div>
               </form>
               {triage && (() => {
                 const matchingDoctors = doctorsDirectory.filter(

@@ -21,6 +21,7 @@ from fastapi import (
     Depends,
     FastAPI,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -341,6 +342,19 @@ ALLOWED_CLINICAL_DOCUMENT_TYPES = {
     "image/webp",
     "application/pdf",
 }
+ALLOWED_AUDIO_TYPES = {
+    "audio/webm",
+    "audio/ogg",
+    "audio/mp4",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/aac",
+    "audio/x-m4a",
+    "video/webm",
+}
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 
 class LinkAbhaRequest(BaseModel):
@@ -1168,6 +1182,30 @@ def triage(request: TriageRequest, user: Dict[str, Any] = Depends(current_user))
     _require_role(user, "patient")
     try:
         return ai.triage_symptoms(request.symptoms, request.language)
+    except ai.AIServiceError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+@app.post("/api/triage/transcribe")
+async def transcribe_symptoms(
+    audio: UploadFile = File(...),
+    language: str = Form(default="en"),
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    _require_role(user, "patient")
+    base_mime = (audio.content_type or "audio/webm").split(";", 1)[0].strip().lower()
+    if base_mime not in ALLOWED_AUDIO_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported audio format. Record with your microphone or upload WebM/WAV/MP3/M4A.",
+        )
+    audio_bytes = await audio.read()
+    if not audio_bytes:
+        raise HTTPException(status_code=400, detail="Audio recording was empty.")
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=400, detail="Audio recording exceeds 10 MB limit.")
+    try:
+        return ai.transcribe_symptoms_audio(audio_bytes, base_mime, language)
     except ai.AIServiceError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
 

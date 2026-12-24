@@ -173,3 +173,33 @@ def test_brief_route_exposes_rate_limit_message(monkeypatch):
     )
     assert response.status_code == 503
     assert response.json()["detail"] == "Rate limit reached, wait a few seconds"
+
+
+def test_triage_transcribe_accepts_audio_and_returns_transcript(monkeypatch):
+    monkeypatch.setattr(
+        main.ai,
+        "transcribe_symptoms_audio",
+        lambda audio_bytes, mime_type, language: {
+            "transcript": "তিন দিন ধরে জ্বর এবং বুকে কফ জমেছে।",
+            "detected_language": "bn",
+        },
+    )
+    headers = {"Authorization": "Bearer {}".format(_token())}
+
+    bad_type = client.post(
+        "/api/triage/transcribe",
+        headers=headers,
+        data={"language": "bn"},
+        files={"audio": ("notes.txt", b"hello", "text/plain")},
+    )
+    assert bad_type.status_code == 400
+
+    ok = client.post(
+        "/api/triage/transcribe",
+        headers=headers,
+        data={"language": "bn"},
+        files={"audio": ("symptoms.webm", b"webm-audio-bytes", "audio/webm;codecs=opus")},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["transcript"] == "তিন দিন ধরে জ্বর এবং বুকে কফ জমেছে।"
+    assert ok.json()["detected_language"] == "bn"

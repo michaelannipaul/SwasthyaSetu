@@ -3528,6 +3528,7 @@ textarea:focus {
 .abha-badge { padding: 4px 10px; border-radius: 999px; background: #e2f5ec; color: #166a3c; border: 1px solid #b6e3ca; font-size: 10px; font-weight: 700; }
 .abha-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .abha-form input { flex: 1; min-width: 180px; padding: 9px 11px; font-size: 12px; }
+.triage-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .corner-staff-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #cce3e6; background: #f2f9fa; color: #087e83; font-size: 11px; font-weight: 700; cursor: pointer; transition: .15s; }
 .corner-staff-button:hover { background: #e5f4f5; border-color: #087e83; }
 .inline-staff-icon { display: inline; vertical-align: -2px; color: #087e83; margin-right: 4px; }

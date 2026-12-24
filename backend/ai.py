@@ -130,6 +130,7 @@ def _request_content(
             temperature=0.1,
             max_output_tokens=2048,
             response_mime_type="application/json",
+            http_options=types.HttpOptions(timeout=20000),
         ),
     )
 
@@ -342,6 +343,37 @@ def extract_prescription(user_id: str, image_bytes: bytes, mime_type: str) -> Di
     )
     image = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
     return _generate_json(instruction, [image, "Extract the prescription/lab report fields."])
+
+
+def transcribe_symptoms_audio(
+    audio_bytes: bytes, mime_type: str, language: str = "en"
+) -> Dict[str, Any]:
+    """Transcribe spoken Bengali, English, or mixed symptoms into text via Gemini."""
+    base_mime = (mime_type or "audio/webm").split(";", 1)[0].strip().lower()
+    if base_mime == "video/webm":
+        base_mime = "audio/webm"
+    audio_part = types.Part.from_bytes(data=audio_bytes, mime_type=base_mime)
+    result = _generate_json(
+        "You transcribe patient symptom voice recordings accurately in Bengali, English, "
+        "or mixed Bengali-English. Preserve symptom details faithfully without diagnosing, "
+        "prescribing, or adding commentary. If the user speaks Bengali, write Bengali script "
+        "(or English if they speak English). Return JSON with keys: transcript (string) and "
+        "detected_language ('en', 'bn', or 'mixed').",
+        [
+            "Preferred UI language: {}. Transcribe the spoken patient symptoms accurately.".format(
+                "Bengali" if language == "bn" else "English"
+            ),
+            audio_part,
+        ],
+    )
+    transcript = str(result.get("transcript") or "").strip()
+    detected = str(result.get("detected_language") or language).strip().lower()
+    if detected not in ("en", "bn", "mixed"):
+        detected = "bn" if language == "bn" else "en"
+    return {
+        "transcript": transcript,
+        "detected_language": detected,
+    }
 
 
 def _string_list(value: Any) -> List[str]:
