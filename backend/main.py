@@ -275,7 +275,10 @@ async def lifespan(_app: FastAPI):
     db.initialize_database()
     import seed_doctors
 
-    removed = db.remove_legacy_user_by_name("Sulekha Mitra")
+    removed = (
+        db.remove_legacy_user_by_name("Sulekha Mitra")
+        + db.remove_legacy_user_by_name("Nurse Example")
+    )
     if (
         removed > 0
         or len(db.list_doctor_profiles()) < len(seed_doctors.DOCTOR_ROSTER)

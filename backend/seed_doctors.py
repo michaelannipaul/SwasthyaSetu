@@ -984,6 +984,7 @@ def seed_doctors(dry_run: bool = False) -> Dict[str, int]:
     db.initialize_database()
     if not dry_run:
         db.remove_legacy_user_by_name("Sulekha Mitra")
+        db.remove_legacy_user_by_name("Nurse Example")
     created_logins = 0
     preserved_existing = 0
 
