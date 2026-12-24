@@ -344,6 +344,7 @@ export default function App() {
   const [specialistExam, setSpecialistExam] = useState({});
   const [doctorsDirectory, setDoctorsDirectory] = useState([]);
   const [pathlabsDirectory, setPathlabsDirectory] = useState([]);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
   const [showStaffDrawer, setShowStaffDrawer] = useState(false);
   const [drawerHospital, setDrawerHospital] = useState(HOSPITALS[0]);
   const [pendingSafetyAdd, setPendingSafetyAdd] = useState(null);
@@ -359,18 +360,21 @@ export default function App() {
     return () => URL.revokeObjectURL(objectUrl);
   }, [documentPreview?.url]);
 
-  useEffect(() => {
-    let active = true;
-    fetch(`${API}/api/doctors`)
+  const loadStaffDirectory = useCallback(() => {
+    setDirectoryLoading(true);
+    return fetch(`${API}/api/doctors`)
       .then((response) => (response.ok ? response.json() : { doctors: [], pathlabs: [] }))
       .then((data) => {
-        if (!active) return;
         if (Array.isArray(data.doctors)) setDoctorsDirectory(data.doctors);
         if (Array.isArray(data.pathlabs)) setPathlabsDirectory(data.pathlabs);
       })
-      .catch(() => {});
-    return () => { active = false; };
+      .catch(() => {})
+      .finally(() => setDirectoryLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadStaffDirectory();
+  }, [loadStaffDirectory]);
 
   const request = useCallback(async (path, options = {}) => {
     const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) };
@@ -957,11 +961,16 @@ export default function App() {
         </section>
         <section className="signin-panel">
           <div className="signin-corner-controls">
-            {(doctorsDirectory.length > 0 || pathlabsDirectory.length > 0) && (
-              <button type="button" className="corner-staff-button" onClick={() => setShowStaffDrawer(true)}>
-                <Menu size={15} /><span>{t.moreDemoDoctors}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              className="corner-staff-button"
+              onClick={() => {
+                setShowStaffDrawer(true);
+                if (!doctorsDirectory.length && !pathlabsDirectory.length) loadStaffDirectory();
+              }}
+            >
+              <Menu size={15} /><span>{t.moreDemoDoctors}</span>
+            </button>
             <div className="language-control"><Languages size={16} /><button onClick={() => setLanguage(language === "en" ? "bn" : "en")}>{t.language}</button></div>
           </div>
           <form className="signin-card" onSubmit={submitAuth}>
@@ -1017,6 +1026,17 @@ export default function App() {
                 ))}
               </div>
               <div className="staff-drawer-body">
+                {directoryLoading && !hospitalDoctors.length && !hospitalPathlabs.length && (
+                  <EmptyState text={t.loading} />
+                )}
+                {!directoryLoading && !hospitalDoctors.length && !hospitalPathlabs.length && (
+                  <div className="staff-drawer-empty">
+                    <EmptyState text={t.noQueue} />
+                    <button type="button" className="button secondary" onClick={loadStaffDirectory}>
+                      <RefreshCw size={15} />{t.refreshLab || "Retry"}
+                    </button>
+                  </div>
+                )}
                 {hospitalDoctors.length > 0 && <div className="staff-drawer-section">
                   <h4>{t.doctorsHeading} ({hospitalDoctors.length})</h4>
                   <div className="staff-drawer-list">
