@@ -926,3 +926,18 @@ def test_department_isolated_queue_specialist_exam_and_brief_lens(monkeypatch):
         },
     )
     assert dup.status_code == 409
+
+    # Hospital isolation: doctors and Pathlab nurses cannot query other hospitals or "all".
+    assert client.get("/api/appointments?hospital=all", headers=sen_headers).status_code == 403
+    assert client.get(
+        "/api/appointments",
+        headers=sen_headers,
+        params={"hospital": "SSKM Hospital Kolkata"},
+    ).status_code == 403
+    nurse_headers = {"Authorization": "Bearer {}".format(_token("nurse_burdwan"))}
+    assert client.get("/api/lab-orders?hospital=all", headers=nurse_headers).status_code == 403
+    assert client.get(
+        "/api/lab-orders",
+        headers=nurse_headers,
+        params={"hospital": "SSKM Hospital Kolkata"},
+    ).status_code == 403

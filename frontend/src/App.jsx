@@ -320,7 +320,6 @@ export default function App() {
   const [patientHistory, setPatientHistory] = useState(null);
   const [documentPreview, setDocumentPreview] = useState(null);
   const [labOrders, setLabOrders] = useState([]);
-  const [nurseHospitalFilter, setNurseHospitalFilter] = useState("all");
   const [nurseStatus, setNurseStatus] = useState("pending");
   const [selectedLabOrder, setSelectedLabOrder] = useState(null);
   const [checkedLabTests, setCheckedLabTests] = useState([]);
@@ -328,7 +327,6 @@ export default function App() {
   const [labTemplates, setLabTemplates] = useState({});
   const [labSummary, setLabSummary] = useState("");
   const [labReport, setLabReport] = useState([]);
-  const [queueFilter, setQueueFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [brief, setBrief] = useState(null);
   const [visitNotes, setVisitNotes] = useState("");
@@ -398,10 +396,9 @@ export default function App() {
 
   const loadAppointments = useCallback(async () => {
     if (!profile || !["patient", "doctor"].includes(profile.role)) return;
-    const filter = profile.role === "doctor" ? `?hospital=${encodeURIComponent(queueFilter)}` : "";
-    const data = await request(`/api/appointments${filter}`);
+    const data = await request("/api/appointments");
     setAppointments(data.appointments || []);
-  }, [profile, queueFilter, request]);
+  }, [profile, request]);
 
   const loadPatientLabOrders = useCallback(async () => {
     const data = await request("/api/lab-orders");
@@ -409,13 +406,10 @@ export default function App() {
   }, [request]);
 
   const loadNurseLabOrders = useCallback(async () => {
-    const query = new URLSearchParams({
-      hospital: nurseHospitalFilter,
-      status: nurseStatus,
-    });
+    const query = new URLSearchParams({ status: nurseStatus });
     const data = await request(`/api/lab-orders?${query.toString()}`);
     setLabOrders(data.lab_orders || []);
-  }, [nurseHospitalFilter, nurseStatus, request]);
+  }, [nurseStatus, request]);
 
   const loadMemories = useCallback(async () => {
     const data = await request("/api/memory");
@@ -1176,7 +1170,7 @@ export default function App() {
               <div className="section-head">
                 <div className="head-icon blue"><Activity size={20} /></div>
                 <div><h2>{t.labQueue}</h2><p>{profile.hospital}</p></div>
-                <label className="queue-filter"><Hospital size={15} /><select value={nurseHospitalFilter} onChange={(event) => setNurseHospitalFilter(event.target.value)}><option value="all">{t.allHospitals}</option>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <span className="queue-filter"><Hospital size={15} /><span>{profile.hospital}</span></span>
               </div>
               <div className="lab-tabs">
                 <button className={nurseStatus === "pending" ? "active" : ""} onClick={() => { setNurseStatus("pending"); setSelectedLabOrder(null); }}>{t.pendingLab}</button>
@@ -1282,7 +1276,7 @@ export default function App() {
               </div>
             </div>}
             {doctorTab === "queue" && <section className="content-card">
-              <div className="section-head"><div className="head-icon blue"><Stethoscope size={20} /></div><div><h2>{t.queue}</h2><p>{profile.hospital || t.hospital}</p></div><label className="queue-filter"><Hospital size={15} /><select value={queueFilter} onChange={(event) => setQueueFilter(event.target.value)}><option value="all">{language === "bn" ? "সব হাসপাতাল" : "All hospitals"}</option>{HOSPITALS.map((item) => <option key={item}>{item}</option>)}</select></label></div>
+              <div className="section-head"><div className="head-icon blue"><Stethoscope size={20} /></div><div><h2>{t.queue}</h2><p>{profile.hospital || t.hospital}</p></div><span className="queue-filter"><Hospital size={15} /><span>{profile.hospital || t.hospital}</span></span></div>
               {appointments.length ? <div className="queue-list">{appointments.map((item) => <button className={`queue-item ${selected?.id === item.id ? "selected" : ""}`} key={item.id} disabled={item.hospital !== profile.hospital} title={item.hospital !== profile.hospital ? t.outsideHospital : ""} onClick={() => openPatient(item)}>
                 <span className="avatar"><UserRound size={16} /></span><span className="queue-patient"><b>{item.patient_name}</b><small>{item.hospital} · {item.department}</small><small>{item.extracted_keywords?.join(" · ") || t.keywordsEmpty}</small></span><span className="button secondary queue-select">{language === "bn" ? "দেখুন" : "Select"}</span>
               </button>)}</div> : <EmptyState text={t.noQueue} />}

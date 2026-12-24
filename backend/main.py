@@ -1214,13 +1214,13 @@ def appointments(
     if user["role"] == "patient":
         rows = db.list_appointments(patient_username=user["user_id"])
     elif user["role"] == "doctor":
-        selected_hospital = hospital
-        if selected_hospital == "all":
-            selected_hospital = None
-        elif not selected_hospital:
-            selected_hospital = user.get("hospital")
-        elif selected_hospital not in HOSPITALS:
-            raise HTTPException(status_code=422, detail="Choose a supported hospital filter.")
+        assigned_hospital = user.get("hospital")
+        if hospital and hospital != assigned_hospital:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only view appointments at your assigned hospital.",
+            )
+        selected_hospital = assigned_hospital
         all_rows = db.list_appointments(hospital=selected_hospital, status="booked")
         doctor_phone = user.get("phone")
         doctor_profile = db.get_doctor_profile(doctor_phone) if doctor_phone else None
@@ -1697,14 +1697,13 @@ def lab_orders(
     if user["role"] == "patient":
         rows = db.list_lab_orders(patient_phone=user["phone"])
     elif user["role"] == "nurse":
-        selected_hospital = hospital
-        if selected_hospital == "all":
-            selected_hospital = None
-        elif not selected_hospital:
-            selected_hospital = user.get("hospital")
-        elif selected_hospital not in HOSPITALS:
-            raise HTTPException(status_code=422, detail="Choose a supported hospital filter.")
-        rows = db.list_lab_orders(hospital=selected_hospital, status=status)
+        assigned_hospital = user.get("hospital")
+        if hospital and hospital != assigned_hospital:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only view lab orders at your assigned hospital.",
+            )
+        rows = db.list_lab_orders(hospital=assigned_hospital, status=status)
     elif user["role"] == "doctor":
         if not patient_phone:
             raise HTTPException(status_code=422, detail="Provide the patient's phone number.")
