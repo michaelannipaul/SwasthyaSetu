@@ -69,6 +69,8 @@ const TEXT = {
     staffDirectoryTitle: "Hospital Doctors & Pathlabs",
     doctorsHeading: "Doctors",
     pathlabHeading: "Pathology Lab",
+    staffDirectoryEmpty: "Hospital staff directory unavailable. Make sure the backend is running.",
+    retryDirectory: "Retry",
     referralSpecialist: "Target specialist", anySpecialist: "Any available specialist in department",
     clinicalSupportNote: "Clinical decision support — verify with clinician judgment.",
     specialistExam: "Specialist examination", briefLensSuffix: "Brief",
@@ -180,6 +182,8 @@ const TEXT = {
     staffDirectoryTitle: "হাসপাতালের ডাক্তার ও প্যাথল্যাব",
     doctorsHeading: "ডাক্তার",
     pathlabHeading: "প্যাথলজি ল্যাব",
+    staffDirectoryEmpty: "হাসপাতালের তালিকা লোড করা যায়নি। ব্যাকএন্ড চালু আছে কিনা দেখুন।",
+    retryDirectory: "আবার চেষ্টা করুন",
     referralSpecialist: "লক্ষ্য বিশেষজ্ঞ", anySpecialist: "বিভাগের যেকোনো উপলব্ধ বিশেষজ্ঞ",
     clinicalSupportNote: "ক্লিনিক্যাল সিদ্ধান্ত সহায়তা — চিকিৎসকের বিচারে যাচাই করুন।",
     specialistExam: "বিশেষজ্ঞ পরীক্ষা", briefLensSuffix: "ব্রিফ",
@@ -952,7 +956,7 @@ export default function App() {
     return (
       <main className="signin-shell">
         <section className="signin-aside">
-          <div className="brand"><span className="brand-mark"><HeartPulse size={22} /></span><span>Swasthya<span className="brand-light">Setu</span></span></div>
+          <div className="brand"><span className="brand-mark brand-mark-logo"><img src="/swasthyasetu-logo.png" alt="SwasthyaSetu" className="brand-logo-img" /></span><span>Swasthya<span className="brand-light">Setu</span></span></div>
           <div className="signin-copy">
             <p className="eyebrow">{t.tagline}</p><h1>{t.title}</h1><p>{t.intro}</p>
             <div className="trust-line"><ShieldCheck size={18} /> Patient-controlled · Private by design</div>
@@ -1031,9 +1035,9 @@ export default function App() {
                 )}
                 {!directoryLoading && !hospitalDoctors.length && !hospitalPathlabs.length && (
                   <div className="staff-drawer-empty">
-                    <EmptyState text={t.noQueue} />
+                    <EmptyState text={t.staffDirectoryEmpty} />
                     <button type="button" className="button secondary" onClick={loadStaffDirectory}>
-                      <RefreshCw size={15} />{t.refreshLab || "Retry"}
+                      <RefreshCw size={15} />{t.retryDirectory}
                     </button>
                   </div>
                 )}
@@ -1098,7 +1102,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark"><HeartPulse size={21} /></span><span>Swasthya<span className="brand-light">Setu</span></span></a>
+        <a className="brand" href="#" onClick={(event) => event.preventDefault()}><span className="brand-mark brand-mark-logo"><img src="/swasthyasetu-logo.png" alt="SwasthyaSetu" className="brand-logo-img" /></span><span>Swasthya<span className="brand-light">Setu</span></span></a>
         <div className="topbar-right">
           <span className="role-pill"><UserRound size={14} />{isPatient ? t.patient : isNurse ? t.nurse : t.doctor}</span>
           <button className="language-button" onClick={() => setLanguage(language === "en" ? "bn" : "en")}><Languages size={16} />{t.language}</button>

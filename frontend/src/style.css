@@ -3511,6 +3511,15 @@ textarea:focus {
   .signin-corner-controls { left: 16px; right: 16px; top: 16px; justify-content: space-between; }
 }
 .staff-drawer-empty { display: grid; gap: 10px; justify-items: center; padding: 16px 0; }
+.brand-mark-logo { background: #fff !important; padding: 2px; overflow: hidden; width: 36px; height: 36px; border-radius: 10px; }
+.brand { font-size: 21px; gap: 10px; }
+.signin-aside .brand { font-size: 23px; gap: 11px; }
+.signin-aside .brand-mark-logo { width: 38px; height: 38px; border-radius: 10px; }
+@media (max-width: 620px) {
+  .topbar .brand { font-size: 17px; gap: 8px; }
+  .topbar .brand-mark-logo { width: 30px; height: 30px; border-radius: 8px; }
+}
+.brand-logo-img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 .corner-staff-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #cce3e6; background: #f2f9fa; color: #087e83; font-size: 11px; font-weight: 700; cursor: pointer; transition: .15s; }
 .corner-staff-button:hover { background: #e5f4f5; border-color: #087e83; }
 .inline-staff-icon { display: inline; vertical-align: -2px; color: #087e83; margin-right: 4px; }
