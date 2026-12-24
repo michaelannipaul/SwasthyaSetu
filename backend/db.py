@@ -1499,3 +1499,19 @@ def list_pathlab_nurses(hospital: Optional[str] = None) -> List[Dict[str, Any]]:
             "ORDER BY hospital ASC, full_name ASC"
         )
     return [dict(row) for row in rows]
+
+
+def remove_legacy_user_by_name(full_name: str) -> int:
+    """Remove a specific legacy user by case-insensitive full_name."""
+    target = full_name.strip().casefold()
+    if not target:
+        return 0
+    removed = execute(
+        "DELETE FROM users WHERE LOWER(TRIM(full_name)) = ?",
+        (target,),
+    )
+    execute(
+        "DELETE FROM doctor_profiles WHERE LOWER(TRIM(full_name)) = ?",
+        (target,),
+    )
+    return removed

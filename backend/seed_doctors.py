@@ -982,6 +982,8 @@ DOCTOR_ROSTER: List[Dict[str, Any]] = [
 def seed_doctors(dry_run: bool = False) -> Dict[str, int]:
     """Seed doctor_profiles and missing doctor auth accounts idempotently."""
     db.initialize_database()
+    if not dry_run:
+        db.remove_legacy_user_by_name("Sulekha Mitra")
     created_logins = 0
     preserved_existing = 0
 
