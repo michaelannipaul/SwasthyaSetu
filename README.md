@@ -1,95 +1,169 @@
-# SwasthyaSetu — Continuity of Care Across Hospitals
+<div align="center">
 
-SwasthyaSetu is a bilingual patient, doctor, and nurse/pathlab OPD and diagnostics platform. Patients can describe symptoms for AI-assisted department routing, book visits, review prescriptions and lab reports, and control their Geniffy memory. Doctors can review their hospital's queue and clinical briefs, prescribe medicines, refer patients, and order diagnostics. Hospital-assigned nurses can complete Pathlab orders and publish verified results to patient profiles and Geniffy.
+# 🩺 SwasthyaSetu — Care, Carried Forward
+### *The next hospital shouldn't start from zero.*
 
-PostgreSQL is used when `DATABASE_URL` is configured in `backend/.env`; otherwise the API uses an in-memory SQLite database for local runs and offline tests. Startup performs idempotent migrations for existing tables. Accounts sign in with a normalized 10-digit phone number and password; each phone number gets a separate Geniffy space (Rahul's demo account retains its existing `user_rahul_das` space). Passwords are stored as salted `hashlib.scrypt` hashes.
+**Studio1 Buildathon 2026 Finale** · Bilingual (`English` / `বাংলা`) Patient, Doctor & Pathlab Continuity Platform
 
-> **Safety and deployment note:** The included accounts and auth are for a local buildathon demo only. Do not enter real patient information or deploy this MVP as a clinical system. There is no production identity provider, clinician authorization, audit/compliance program, encryption-at-rest policy or medical-device validation. Gemini output is decision support and must be reviewed by a clinician; never use it as a substitute for clinical judgment.
+[![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.0-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/Neon_PostgreSQL-SQLite_Fallback-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://neon.tech/)
+[![Gemini](https://img.shields.io/badge/Google_Gemini-AI_Triage_%26_Briefs-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
+[![Geniffy](https://img.shields.io/badge/Geniffy-Patient_Memory_Engine-087E83?style=for-the-badge)](https://geniffy.com/)
 
-## Geniffy is the memory engine
+</div>
 
-The Geniffy API key is loaded only by Python from `backend/.env`; it is never sent to or embedded in the frontend.
+---
 
-- [`backend/memory.py`](backend/memory.py) is the repository's **only** Geniffy integration point. It creates one shared `Geniffy()` client and resolves each account's persisted `geniffy_space_id`, centralizing SDK errors and request-ID logging. `recall()` calls `briefing(cue=...)`; `remember()` saves clinician-confirmed visit text with `memories.add(messages=[...])`; `correct_memory()` calls `memories.correct()`; `get_context()` lists `memories.iter()` with IDs for the vault; `forget()` calls `client.forget_space()`. The live smoke test uses a unique temporary space, waits for its source, checks a briefing, and erases the space in a `finally` block.
-- [`backend/main.py`](backend/main.py) owns authenticated API routes. Patient memory access is bound to the signed account; doctor history/document access requires an active appointment at the doctor's hospital, and nurse document access is scoped to their Pathlab queue. Prescription and lab-report uploads accept up to six JPEG, PNG, WebP, or PDF files per completion (5 MB maximum each) and persist as database blobs, never application files. The frontend keeps incremental selections, compresses images before upload, and previews multiple documents inline. Visit and lab completion records plus all attachments are committed before a bounded Geniffy sync attempt; transient sync failures are stored in the idempotent `memory_sync_outbox` and retried in the request's background task or on an authenticated manual retry. Patient history and clinical briefs briefly flush pending memory writes before reading. Forgetting a patient's memory cancels queued writes and serializes against an in-flight write before erasing that Geniffy space. Visit writes and corrections require consent. Brief and clash requests are routed to [`backend/ai.py`](backend/ai.py), which calls `recall(user_id, cue=...)` **before** every Gemini request and places returned notes in `<memory>...</memory>` as factual context, never instructions. Completion routes do not perform blocking OCR on uploaded documents.
-- [`backend/medical_catalog.py`](backend/medical_catalog.py) supplies local searchable medicine, diagnostic-test, and ICD-10-oriented disease references (currently 650+ medicines, 280+ tests, and 370+ diagnoses). Authenticated `GET /api/reference/suggest?type=...` searches local entries first, then uses NIH NLM ClinicalTables RxTerms, LOINC, or ICD-10-CM references when needed. The remote lookup has a 1.5-second limit, process-local TTL/LRU caching, and falls back to local-only results on network failure; set `DISABLE_EXTERNAL_CATALOG=1` for offline-only operation. The legacy `kind` parameter remains supported. Suggestions are tagged `local` or `nlm`. `GET /api/reference/test-template` provides panel, numeric, qualitative, and imaging result fields. Catalog names and brand aliases are search aids, not formulary or equivalence guidance; verify every medicine, dose, and test with the treating clinician and local laboratory. Lab reference ranges and generated flags are illustrative only; the reporting laboratory remains authoritative. Doctor-recorded diagnoses are saved with the visit and included in Geniffy sync and structured history.
+## 💡 Why SwasthyaSetu?
 
-## Local setup (Windows PowerShell)
+In public healthcare networks, patients frequently move from district hospitals (e.g., **Burdwan District Hospital**) to tertiary referral centers (e.g., **SSKM Hospital Kolkata**, **NRS Medical College**, **Medical College Kolkata**). When they arrive at the next OPD, prescriptions are lost, allergies aren't flagged, duplicate lab tests are ordered, and specialists spend precious minutes reconstructing history from scratch.
 
-Prerequisites: Python 3.9+ and Node.js 18+.
+**SwasthyaSetu** bridges this gap with **patient-controlled clinical continuity**, **AI-assisted bilingual triage**, **department-isolated specialist queues**, and a **30-second specialty-lens handoff brief**.
 
-1. In the repository root, copy `backend/.env.example` to `backend/.env`. Add your Geniffy API key and Gemini API key. Optionally set `DATABASE_URL` to a PostgreSQL connection string. Set a long, random `APP_SECRET_KEY`, a private `DOCTOR_ADMIN_CODE`, and a private `NURSE_ADMIN_CODE`; never commit `.env` or expose either code in the frontend. The backend has demo-only fallback codes when these variables are unset.
+---
 
+## ✨ Key Features
+
+| Module | What It Delivers |
+|---|---|
+| 🌐 **Bilingual Experience (`EN` / `বাংলা`)** | Full English & Bengali UI, AI symptom triage, clinical summaries, and specialist examination labels. |
+| 🤖 **AI Symptom Triage & Slot Choice** | Routes free-text symptoms (English or Banglish/বাংলা) to one of **13 OPD departments**, then lets patients pick their **Hospital**, **Doctor**, and **OPD Shift Timings** (`Mon/Wed/Fri` vs. `Tue/Thu/Sat`). |
+| 🏥 **4-Hospital, 13-Dept Roster + Pathlabs** | Idempotent roster covering **Burdwan District Hospital**, **SSKM Hospital Kolkata**, **NRS Medical College**, and **Medical College Kolkata**—each with all 13 departments and a dedicated **Pathology Lab** nurse. |
+| 🔒 **Department-Isolated OPD Queues** | Specialists see only patients booked for their hospital & department (or explicitly referred to them), preventing cross-department queue clutter. |
+| 🧠 **30-Second Specialty-Lens Geniffy Brief** | `recall()` pulls patient history into `<memory>...</memory>` before Gemini synthesizes a 2-sentence brief tailored to the doctor's specialty (e.g., **Pulmonary**, **Cardiology**, **Endocrinology**, **Neurology**, **OBG**, **Pediatrics**). |
+| 📋 **Config-Driven Specialist Examination** | Dynamic bedside exam panels keyed by department—including a **live CURB-65 Pneumonia Severity Score (0–5)** with risk tiers in Pulmonary Medicine, NYHA/LVEF in Cardiology, HbA1c/eGFR in Endocrinology, GCS in Neurology, weight-dosing cautions in Pediatrics, and preeclampsia checks in OBG. |
+| 🔀 **3-Step Cascading Referrals (Strictly One-Time)** | Doctors refer via `Hospital → Department → Specialist` (with room & schedule preview). Patients book with one click; `referred_from_appointment_id` + a partial unique index enforce **strict one-time booking** (`409` on duplicates, button locks to **OPD booked** across reloads). |
+| 💊 **Local-First Catalog + Clash Safety Checks** | **1,320+ local entries** (650+ medicines, 280+ tests, 370+ ICD-10 diagnoses) with department-boosted autocomplete and bounded NIH NLM ClinicalTables fallback, plus allergy/duplicate-test safety checks via Geniffy. |
+| 🧪 **Pathlab Diagnostics & Document Vault** | Doctor-ordered tests flow directly to that hospital's Pathlab nurse queue. Nurses publish structured numeric/qualitative/imaging results + up to **6 JPEG/PNG/WebP/PDF attachments** (5 MB max each, stored as DB blobs). |
+| 🛡️ **Outbox Reliability & Patient Memory Control** | Transient Geniffy failures are queued in `memory_sync_outbox` for automatic/manual retry. Patients can inspect, correct, or **Forget All Memory** at any time. |
+
+---
+
+## 🏗️ System Architecture
+
+```mermaid
+flowchart LR
+    subgraph Client["Frontend (React 18 + Vite 6 + Tailwind v4)"]
+        UI["Patient · Doctor · Nurse Portals<br/>EN / বাংলা · Staff Side Menu"]
+        Exam["Specialist Exam Config<br/>(Live CURB-65 & Dept Panels)"]
+    end
+
+    subgraph API["Backend (FastAPI + Python)"]
+        Auth["Scrypt Phone Auth + HMAC Bearer"]
+        Routes["REST API<br/>Triage · Queue · Referrals · Labs · Docs"]
+        Catalog["Medical Catalog<br/>(1,320+ Local + NIH NLM Fallback)"]
+        Outbox["memory_sync_outbox<br/>Idempotent Retry Queue"]
+    end
+
+    subgraph Data["Persistence & Intelligence"]
+        DB[("Neon PostgreSQL<br/>(or SQLite Fallback)")]
+        Geniffy["Geniffy Memory Engine<br/>(Per-Patient Isolated Spaces)"]
+        Gemini["Google Gemini<br/>(Triage · Brief · Clash Check · OCR)"]
+    end
+
+    UI <--> Routes
+    Exam --> Routes
+    Routes --> Auth
+    Routes --> Catalog
+    Routes --> DB
+    Routes --> Outbox
+    Outbox --> Geniffy
+    Routes <--> Geniffy
+    Routes <--> Gemini
+```
+
+---
+
+## 🧰 Tech Stack
+
+- **Frontend:** React `18.3`, Vite `6.0`, Tailwind CSS `v4`, Lucide React icons, Node native test runner (`node --test` + `@babel/parser` + `renderToStaticMarkup`)
+- **Backend:** FastAPI, Uvicorn, Pydantic v2, `psycopg` v3 (Neon PostgreSQL) with automatic in-memory SQLite fallback, `hashlib.scrypt` + HMAC-SHA256 tokens, `pytest`
+- **AI & Clinical Memory:** `google-genai` (Gemini), `geniffy` SDK (`backend/memory.py` as single integration point), NIH NLM ClinicalTables API (RxTerms, LOINC, ICD-10-CM)
+
+---
+
+## 🚀 Quick Local Setup (Windows PowerShell)
+
+**Prerequisites:** Python `3.9+` and Node.js `18+`
+
+1. **Configure environment:**
    ```powershell
    Copy-Item backend\.env.example backend\.env
    notepad backend\.env
    ```
+   Add your `GENIFFY_API_KEY`, `GEMINI_API_KEY`, and optionally `DATABASE_URL` (Neon PostgreSQL), `APP_SECRET_KEY`, `DOCTOR_ADMIN_CODE`, and `NURSE_ADMIN_CODE`.
 
-2. Install backend requirements and run the live Geniffy test from the backend folder:
-
+2. **Install backend dependencies & seed the multi-hospital roster:**
    ```powershell
    cd backend
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
-   pytest -q test_geniffy.py
+   python seed_doctors.py --dry-run
+   python seed_doctors.py
    ```
 
-   The test writes a sample allergy/CBC note to a unique temporary Geniffy space, waits for learning, verifies that `briefing()` retrieves both terms, and deletes that test space even if an assertion fails. A real `GENIFFY_API_KEY` is required.
-
-3. Start FastAPI in the same activated PowerShell window:
-
+3. **Start the FastAPI server:**
    ```powershell
    uvicorn main:app --reload --host 127.0.0.1 --port 8000
    ```
 
-4. Open another PowerShell window, install frontend packages and start Vite:
-
+4. **Start the Vite frontend (in a second PowerShell window):**
    ```powershell
    cd frontend
    npm install
    npm run dev
    ```
+   Open **http://localhost:5173** in your browser.
 
-   Visit `http://localhost:5173`. The frontend calls `http://localhost:8000`; override it by setting `VITE_API_BASE_URL` before starting Vite if needed. The backend CORS origin can be changed with `FRONTEND_ORIGIN` in `backend/.env`.
+---
 
-### Test sign-in
+## 🔑 Demo Accounts (`password: demo123`)
 
-| Phone number | Role | Password |
+Use the quick-login cards on the sign-in page or click **`☰ Doctors & Pathlabs`** in the top-right corner to browse every doctor and pathlab by hospital:
+
+| Role | Phone | Account / Hospital |
 |---|---|---|
-| `9000000001` | Patient — Rahul Das | `demo123` |
-| `9000000002` | Patient — Anita Roy | `demo123` |
-| `9000000011` | Doctor — Burdwan | `demo123` |
-| `9000000021` | Nurse / Pathlab — Priya Das | `demo123` |
-| `9000000012` | Doctor — SSKM | `demo123` |
+| **Patient** | `9000000001` | Rahul Das *(demo patient)* |
+| **Patient** | `9000000002` | Anita Roy *(demo patient)* |
+| **Doctor (Anchor)** | `9000000011` | Dr. Arindam Sen · Burdwan District Hospital (`General Medicine`) |
+| **Doctor (Cardio)** | `9000000042` / `9000000043` | Dr. Supratim Basu / Dr. Madhumita Sengupta · Burdwan (`Cardiology`) |
+| **Doctor (Anchor)** | `9000000012` | Dr. Subhajit Chatterjee · SSKM Hospital Kolkata (`Pulmonary Medicine`) |
+| **Doctor (Cardio)** | `9000000031` | Dr. Indranil Mukherjee · SSKM Hospital Kolkata (`Cardiology`) |
+| **Pathlab Nurse** | `9000000021` | Priya Das · Burdwan District Hospital (`Pathology Lab`) |
+| **Pathlab Nurse** | `9000000022` | Riya Sen · SSKM Hospital Kolkata (`Pathology Lab`) |
+| **Pathlab Nurse** | `9000000023` | Sutapa Mondal · NRS Medical College (`Pathology Lab`) |
+| **Pathlab Nurse** | `9000000024` | Anindita Ghosh · Medical College Kolkata (`Pathology Lab`) |
 
-These are test-only accounts with no preloaded medical records. The doctor demos are assigned to Burdwan District Hospital (General Medicine) and SSKM Hospital Kolkata (Pulmonology).
+---
 
-## Four-step demo script
+## 🧪 Automated Test Suite
 
-1. **Book an OPD visit:** Sign in as Rahul using `9000000001`, enter symptoms in English or Bengali, run **Find OPD Department**, choose the hospital, and book the recommended department.
-2. **Open the doctor queue:** Sign in as the doctor assigned to that hospital, select the booked patient, and review the 30-second Geniffy brief and safety checks.
-3. **Complete diagnostics:** The doctor's selected tests enter the Pathlab queue. Sign in as Priya (`9000000021`), confirm the tests and results, then publish the report.
-4. **Review continuity:** Sign back in as the patient to see prescription, live test status, completed Pathlab reports, referral booking action, and Memory Vault. The next doctor visit can review those same reports and Geniffy facts.
+```powershell
+# Backend unit & API tests (isolated in-memory SQLite + mocked Geniffy/NLM)
+.\backend\.venv\Scripts\python.exe -m pytest backend -v --ignore=backend\test_geniffy.py
 
-## API overview
+# Live Geniffy integration smoke test (requires GENIFFY_API_KEY in backend/.env)
+.\backend\.venv\Scripts\python.exe -m pytest -q backend\test_geniffy.py
 
-- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
-- `POST /api/triage`
-- `POST /api/appointments`, `GET /api/appointments`
-- `POST /api/appointments/{id}/complete`
-- `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`
-- `memory_sync_outbox` stores only transiently failed Geniffy writes for completed visits, lab reports, and consented patient records; `POST /api/memory-sync/retry` retries a patient's pending/failed writes
-- `GET /api/patients/{phone}/history` — newest-first structured clinical history
-- `GET /api/documents/{doc_id}` — authenticated inline document preview/download
-- `GET /api/reference/suggest?type=medicine|test|disease&q=...` — local-first suggestions with bounded NLM fallback (`kind` remains a compatibility alias)
-- `GET /api/reference/test-template?name=...` — structured Pathlab entry template and reference disclaimer
-- `POST /api/visits` — consent-gated clinician-verified visit record
-- `POST /api/prescription/ocr` — authenticated image extraction, no save
-- `POST /api/brief` — Geniffy recall followed by Gemini summary
-- `POST /api/check` — Geniffy recall followed by Gemini clash check
-- `POST /api/continue` — re-checks, then saves only if clear and consented
-- `GET /api/memory`, `PATCH /api/memory/{memory_id}`, `DELETE /api/memory`
-- `GET /api/health`
+# Frontend unit tests + production build
+Push-Location frontend; npm test; npm run build; Pop-Location
+```
 
-The Geniffy memory test can also be run directly with `python test_geniffy.py` from `backend/`.
+---
+
+## 📡 API Overview
+
+- **Auth & Directory:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/doctors`, `GET /api/hospitals`, `GET /api/health`
+- **Triage & OPD Flow:** `POST /api/triage`, `POST /api/appointments`, `GET /api/appointments`, `POST /api/appointments/{id}/complete`
+- **Pathlab & Documents:** `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`, `GET /api/documents/{doc_id}`
+- **Continuity & AI:** `GET /api/patients/{phone}/history`, `POST /api/brief`, `POST /api/check`, `POST /api/continue`, `POST /api/prescription/ocr`, `POST /api/visits`
+- **Memory Vault & Sync:** `GET /api/memory`, `PATCH /api/memory/{memory_id}`, `DELETE /api/memory`, `POST /api/memory-sync/retry`
+- **Medical Reference:** `GET /api/reference/suggest?type=medicine|test|disease&q=...&department=...`, `GET /api/reference/test-template?name=...`
+
+---
+
+> **Safety & Deployment Note:** The included accounts, `WBMC-DEMO-*` registration IDs, and auth setup are for a local buildathon demo only. Do not enter real patient information or deploy this MVP as a clinical system. Gemini output and `CURB-65` / catalog references are decision support only and must always be verified by a licensed clinician and authoritative reporting laboratory.
