@@ -228,7 +228,28 @@ def _initialize_database() -> None:
                 doctor_notes TEXT,
                 completed_by_doctor TEXT,
                 completed_at TIMESTAMPTZ,
-                referred_from_appointment_id INTEGER
+                referred_from_appointment_id INTEGER,
+                assigned_doctor_phone VARCHAR(15),
+                referred_to_department TEXT,
+                referred_to_doctor_phone VARCHAR(15),
+                specialist_exam_json JSONB
+            )""",
+            """CREATE TABLE IF NOT EXISTS doctor_profiles (
+                phone VARCHAR(15) PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                hospital TEXT NOT NULL,
+                department TEXT NOT NULL,
+                qualifications TEXT NOT NULL,
+                registration_no TEXT NOT NULL UNIQUE,
+                council TEXT NOT NULL DEFAULT 'WBMC (Demo)',
+                designation TEXT NOT NULL,
+                experience_years INTEGER NOT NULL DEFAULT 0,
+                opd_schedule TEXT NOT NULL,
+                room_label TEXT NOT NULL,
+                sub_specialty TEXT NOT NULL,
+                languages TEXT NOT NULL DEFAULT 'EN, BN',
+                is_specialist BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
             """CREATE TABLE IF NOT EXISTS lab_orders (
                 id SERIAL PRIMARY KEY,
@@ -316,7 +337,28 @@ def _initialize_database() -> None:
                 doctor_notes TEXT,
                 completed_by_doctor TEXT,
                 completed_at TEXT,
-                referred_from_appointment_id INTEGER
+                referred_from_appointment_id INTEGER,
+                assigned_doctor_phone TEXT,
+                referred_to_department TEXT,
+                referred_to_doctor_phone TEXT,
+                specialist_exam_json TEXT
+            )""",
+            """CREATE TABLE IF NOT EXISTS doctor_profiles (
+                phone TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                hospital TEXT NOT NULL,
+                department TEXT NOT NULL,
+                qualifications TEXT NOT NULL,
+                registration_no TEXT NOT NULL UNIQUE,
+                council TEXT NOT NULL DEFAULT 'WBMC (Demo)',
+                designation TEXT NOT NULL,
+                experience_years INTEGER NOT NULL DEFAULT 0,
+                opd_schedule TEXT NOT NULL,
+                room_label TEXT NOT NULL,
+                sub_specialty TEXT NOT NULL,
+                languages TEXT NOT NULL DEFAULT 'EN, BN',
+                is_specialist INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
             """CREATE TABLE IF NOT EXISTS lab_orders (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -387,6 +429,10 @@ def _initialize_database() -> None:
                 ("appointments", "completed_by_doctor", "TEXT"),
                 ("appointments", "completed_at", "TIMESTAMPTZ"),
                 ("appointments", "referred_from_appointment_id", "INTEGER"),
+                ("appointments", "assigned_doctor_phone", "VARCHAR(15)"),
+                ("appointments", "referred_to_department", "TEXT"),
+                ("appointments", "referred_to_doctor_phone", "VARCHAR(15)"),
+                ("appointments", "specialist_exam_json", "JSONB"),
                 ("memory_sync_outbox", "idempotency_key", "TEXT"),
                 ("memory_sync_outbox", "patient_phone", "TEXT"),
                 ("memory_sync_outbox", "geniffy_space_id", "TEXT"),
@@ -529,6 +575,10 @@ def _initialize_database() -> None:
                     "completed_by_doctor": "TEXT",
                     "completed_at": "TEXT",
                     "referred_from_appointment_id": "INTEGER",
+                    "assigned_doctor_phone": "TEXT",
+                    "referred_to_department": "TEXT",
+                    "referred_to_doctor_phone": "TEXT",
+                    "specialist_exam_json": "TEXT",
                 },
             }
             for table, columns in migrations.items():
@@ -815,6 +865,7 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
         "extracted_keywords",
         "triage_summary",
         "referred_from_appointment_id",
+        "assigned_doctor_phone",
     )
     params = tuple(values.get(column) for column in columns)
     with _connection() as connection:
@@ -822,8 +873,8 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
             cursor = connection.execute(
                 """INSERT INTO appointments
                    (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
-                    extracted_keywords, triage_summary, referred_from_appointment_id)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                    extracted_keywords, triage_summary, referred_from_appointment_id, assigned_doctor_phone)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
                 params,
             )
             appointment_id = cursor.fetchone()["id"]
@@ -835,8 +886,8 @@ def create_appointment(values: Dict[str, Any]) -> Dict[str, Any]:
         cursor = connection.execute(
             """INSERT INTO appointments
                (patient_phone, patient_username, patient_name, hospital, department, symptoms_raw,
-                extracted_keywords, triage_summary, referred_from_appointment_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                extracted_keywords, triage_summary, referred_from_appointment_id, assigned_doctor_phone)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             params,
         )
         return dict(
@@ -916,6 +967,9 @@ def complete_appointment(
         completion.get("referral_hospital"),
         completion.get("referral_department"),
         completion.get("referral_reason"),
+        completion.get("referred_to_department"),
+        completion.get("referred_to_doctor_phone"),
+        completion.get("specialist_exam_json"),
         completion.get("diagnosis"),
         completion.get("doctor_notes"),
         completion.get("completed_by_doctor"),
@@ -927,7 +981,9 @@ def complete_appointment(
                 """UPDATE appointments SET status = 'completed',
                    prescription_medicines = %s, tests_ordered = %s, ordered_tests = %s,
                    referred = %s, referral_hospital = %s, referral_department = %s,
-                   referral_reason = %s, diagnosis = %s, doctor_notes = %s,
+                   referral_reason = %s, referred_to_department = %s,
+                   referred_to_doctor_phone = %s, specialist_exam_json = %s,
+                   diagnosis = %s, doctor_notes = %s,
                    completed_by_doctor = %s,
                    completed_at = CURRENT_TIMESTAMP
                    WHERE id = %s AND status = 'booked' RETURNING id""",
@@ -952,7 +1008,9 @@ def complete_appointment(
             """UPDATE appointments SET status = 'completed',
                prescription_medicines = ?, tests_ordered = ?, ordered_tests = ?,
                referred = ?, referral_hospital = ?, referral_department = ?,
-               referral_reason = ?, diagnosis = ?, doctor_notes = ?,
+               referral_reason = ?, referred_to_department = ?,
+               referred_to_doctor_phone = ?, specialist_exam_json = ?,
+               diagnosis = ?, doctor_notes = ?,
                completed_by_doctor = ?,
                completed_at = CURRENT_TIMESTAMP
                WHERE id = ? AND status = 'booked'""",
@@ -1297,3 +1355,147 @@ def get_memory_sync_item_by_key(
         "SELECT * FROM memory_sync_outbox WHERE idempotency_key = ?",
         (idempotency_key,),
     )
+
+
+def _normalize_doctor_profile(row: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not row:
+        return None
+    result = dict(row)
+    result["is_specialist"] = bool(result.get("is_specialist"))
+    result["experience_years"] = int(result.get("experience_years") or 0)
+    created_at = result.get("created_at")
+    if hasattr(created_at, "isoformat"):
+        result["created_at"] = created_at.isoformat()
+    return result
+
+
+def upsert_doctor_profile(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """Insert or update a doctor profile row idempotently by phone."""
+    if not _initialized:
+        initialize_database()
+    is_specialist_value = (
+        bool(profile.get("is_specialist", True))
+        if DATABASE_URL
+        else int(bool(profile.get("is_specialist", True)))
+    )
+    params = (
+        profile["phone"],
+        profile["full_name"],
+        profile["hospital"],
+        profile["department"],
+        profile["qualifications"],
+        profile["registration_no"],
+        profile.get("council", "WBMC (Demo)"),
+        profile["designation"],
+        int(profile.get("experience_years", 0)),
+        profile["opd_schedule"],
+        profile["room_label"],
+        profile["sub_specialty"],
+        profile.get("languages", "EN, BN"),
+        is_specialist_value,
+    )
+    with _connection() as connection:
+        if DATABASE_URL:
+            connection.execute(
+                """INSERT INTO doctor_profiles
+                   (phone, full_name, hospital, department, qualifications, registration_no,
+                    council, designation, experience_years, opd_schedule, room_label,
+                    sub_specialty, languages, is_specialist)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (phone) DO UPDATE SET
+                    full_name = EXCLUDED.full_name,
+                    hospital = EXCLUDED.hospital,
+                    department = EXCLUDED.department,
+                    qualifications = EXCLUDED.qualifications,
+                    registration_no = EXCLUDED.registration_no,
+                    council = EXCLUDED.council,
+                    designation = EXCLUDED.designation,
+                    experience_years = EXCLUDED.experience_years,
+                    opd_schedule = EXCLUDED.opd_schedule,
+                    room_label = EXCLUDED.room_label,
+                    sub_specialty = EXCLUDED.sub_specialty,
+                    languages = EXCLUDED.languages,
+                    is_specialist = EXCLUDED.is_specialist""",
+                params,
+            )
+            row = connection.execute(
+                "SELECT * FROM doctor_profiles WHERE phone = %s",
+                (profile["phone"],),
+            ).fetchone()
+            return _normalize_doctor_profile(dict(row))
+        connection.execute(
+            """INSERT INTO doctor_profiles
+               (phone, full_name, hospital, department, qualifications, registration_no,
+                council, designation, experience_years, opd_schedule, room_label,
+                sub_specialty, languages, is_specialist)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (phone) DO UPDATE SET
+                full_name = excluded.full_name,
+                hospital = excluded.hospital,
+                department = excluded.department,
+                qualifications = excluded.qualifications,
+                registration_no = excluded.registration_no,
+                council = excluded.council,
+                designation = excluded.designation,
+                experience_years = excluded.experience_years,
+                opd_schedule = excluded.opd_schedule,
+                room_label = excluded.room_label,
+                sub_specialty = excluded.sub_specialty,
+                languages = excluded.languages,
+                is_specialist = excluded.is_specialist""",
+            params,
+        )
+        row = connection.execute(
+            "SELECT * FROM doctor_profiles WHERE phone = ?",
+            (profile["phone"],),
+        ).fetchone()
+        return _normalize_doctor_profile(dict(row))
+
+
+def get_doctor_profile(phone: str) -> Optional[Dict[str, Any]]:
+    row = fetch_one("SELECT * FROM doctor_profiles WHERE phone = ?", (phone,))
+    return _normalize_doctor_profile(row)
+
+
+def list_doctor_profiles(
+    hospital: Optional[str] = None,
+    department: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    conditions = []
+    params: List[Any] = []
+    if hospital:
+        conditions.append("hospital = ?")
+        params.append(hospital)
+    if department:
+        if department in ("Pulmonary Medicine", "Pulmonology"):
+            conditions.append("department IN (?, ?)")
+            params.extend(["Pulmonary Medicine", "Pulmonology"])
+        else:
+            conditions.append("department = ?")
+            params.append(department)
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    rows = fetch_all(
+        "SELECT * FROM doctor_profiles{} ORDER BY hospital ASC, is_specialist ASC, full_name ASC".format(
+            where
+        ),
+        tuple(params),
+    )
+    return [_normalize_doctor_profile(row) for row in rows if row]
+
+
+def list_pathlab_nurses(hospital: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Return public non-sensitive Pathlab nurse accounts, optionally filtered by hospital."""
+    if hospital:
+        rows = fetch_all(
+            "SELECT phone, full_name, hospital, department, reg_no "
+            "FROM users WHERE role = 'nurse' AND hospital = ? "
+            "ORDER BY hospital ASC, full_name ASC",
+            (hospital,),
+        )
+    else:
+        rows = fetch_all(
+            "SELECT phone, full_name, hospital, department, reg_no "
+            "FROM users WHERE role = 'nurse' "
+            "ORDER BY hospital ASC, full_name ASC"
+        )
+    return [dict(row) for row in rows]

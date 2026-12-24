@@ -742,3 +742,187 @@ def test_referral_opd_booking_is_strictly_one_time():
 
     after_duplicate = client.get("/api/appointments", headers=patient_headers)
     assert len(after_duplicate.json()["appointments"]) == 2
+
+
+def test_doctors_directory_filters_and_excludes_sensitive_fields():
+    import seed_doctors
+
+    seed_doctors.seed_doctors()
+
+    all_docs = client.get("/api/doctors")
+    assert all_docs.status_code == 200
+    doctors = all_docs.json()["doctors"]
+    assert len(doctors) >= 52
+    for doc in doctors:
+        assert "password_hash" not in doc
+        assert "access_token" not in doc
+
+    covered_pairs = {(doc["hospital"], doc["department"]) for doc in doctors}
+    for hospital in main.HOSPITALS:
+        for department in main.DEPARTMENTS:
+            assert (hospital, department) in covered_pairs, (
+                f"Missing doctor for {hospital} / {department}"
+            )
+
+    pathlabs = all_docs.json()["pathlabs"]
+    assert len(pathlabs) == 4
+    assert {item["hospital"] for item in pathlabs} == set(main.HOSPITALS)
+    for item in pathlabs:
+        assert "password_hash" not in item
+
+    sskm_cardio = client.get(
+        "/api/doctors",
+        params={"hospital": "SSKM Hospital Kolkata", "department": "Cardiology"},
+    )
+    assert sskm_cardio.status_code == 200
+    cardio_docs = sskm_cardio.json()["doctors"]
+    assert len(cardio_docs) == 2
+    assert {doc["phone"] for doc in cardio_docs} == {"9000000031", "9000000032"}
+
+
+def test_department_isolated_queue_specialist_exam_and_brief_lens(monkeypatch):
+    import seed_doctors
+
+    seed_doctors.seed_doctors()
+
+    recorded_memories = []
+    monkeypatch.setattr(
+        main,
+        "remember",
+        lambda space_id, text: recorded_memories.append((space_id, text)),
+    )
+    brief_calls = []
+
+    def fake_brief(user_id, reason, hospital, language, department=None):
+        brief_calls.append({"department": department, "hospital": hospital})
+        return {
+            "allergies": [],
+            "medications": [],
+            "recent_tests": [],
+            "summary": "Pulmonary handoff summary.",
+            "source_notes": "",
+            "memory_text": "",
+            "brief_department": department or "General",
+            "specialty_lens": department or "General",
+        }
+
+    monkeypatch.setattr(main.ai, "generate_brief", fake_brief)
+
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    sen_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+    chatterjee_headers = {"Authorization": "Bearer {}".format(_token("dr_sskm"))}
+    mukherjee_login = client.post(
+        "/api/auth/login",
+        json={"phone": "9000000031", "password": "demo123"},
+    )
+    assert mukherjee_login.status_code == 200
+    assert mukherjee_login.json()["doctor_profile"]["department"] == "Cardiology"
+    mukherjee_headers = {"Authorization": "Bearer {}".format(mukherjee_login.json()["access_token"])}
+
+    source = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "High fever and productive cough",
+            "extracted_keywords": ["fever", "cough"],
+            "triage_summary": "General medicine assessment.",
+        },
+    )
+    assert source.status_code == 201
+    source_id = source.json()["id"]
+
+    completed = client.post(
+        "/api/appointments/{}/complete".format(source_id),
+        headers=sen_headers,
+        json={
+            "referred": True,
+            "referral_hospital": "SSKM Hospital Kolkata",
+            "referral_department": "Pulmonary Medicine",
+            "referred_to_department": "Pulmonary Medicine",
+            "referred_to_doctor_phone": "9000000012",
+            "referral_reason": "Suspected community-acquired pneumonia",
+            "consent": True,
+        },
+    )
+    assert completed.status_code == 200
+
+    referral_booking = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "SSKM Hospital Kolkata",
+            "department": "Pulmonary Medicine",
+            "symptoms_raw": "High fever and productive cough",
+            "extracted_keywords": ["fever", "cough"],
+            "triage_summary": "Referral: Suspected community-acquired pneumonia",
+            "referred_from_appointment_id": source_id,
+            "assigned_doctor_phone": "9000000012",
+        },
+    )
+    assert referral_booking.status_code == 201
+    referral_id = referral_booking.json()["id"]
+
+    # Cardiology queue at SSKM must remain isolated (must NOT see Pulmonary referral).
+    cardio_queue = client.get("/api/appointments", headers=mukherjee_headers)
+    assert cardio_queue.status_code == 200
+    assert all(item["id"] != referral_id for item in cardio_queue.json()["appointments"])
+
+    # Pulmonary anchor Dr. Chatterjee sees the referral in his queue.
+    pulm_queue = client.get("/api/appointments", headers=chatterjee_headers)
+    assert pulm_queue.status_code == 200
+    assert any(item["id"] == referral_id for item in pulm_queue.json()["appointments"])
+
+    # Specialty-lens brief receives Dr. Chatterjee's department.
+    brief = client.post(
+        "/api/brief",
+        headers=chatterjee_headers,
+        json={
+            "reason": "High fever and productive cough",
+            "hospital": "SSKM Hospital Kolkata",
+            "language": "en",
+            "patient_username": "rahul_das",
+            "appointment_id": referral_id,
+        },
+    )
+    assert brief.status_code == 200
+    assert brief_calls[-1]["department"] == "Pulmonary Medicine"
+    assert brief.json()["specialty_lens"] == "Pulmonary Medicine"
+
+    # Specialist exam persistence & Geniffy outbox sync summary.
+    exam_payload = {
+        "spo2_pct": 92,
+        "respiratory_rate": 32,
+        "auscultation": "Crepitations",
+        "confusion": True,
+        "curb65_score": 2,
+    }
+    pulm_complete = client.post(
+        "/api/appointments/{}/complete".format(referral_id),
+        headers=chatterjee_headers,
+        json={
+            "diagnosis": "Community-acquired pneumonia",
+            "doctor_notes": "Admit for IV antibiotics.",
+            "specialist_exam_json": exam_payload,
+            "consent": True,
+        },
+    )
+    assert pulm_complete.status_code == 200
+    assert pulm_complete.json()["appointment"]["specialist_exam_json"] == exam_payload
+    assert any("spo2 pct: 92" in text.lower() and "curb65 score: 2" in text.lower() for _, text in recorded_memories)
+
+    # Duplicate one-time referral booking remains locked (409).
+    dup = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "SSKM Hospital Kolkata",
+            "department": "Pulmonary Medicine",
+            "symptoms_raw": "High fever and productive cough",
+            "extracted_keywords": ["fever"],
+            "triage_summary": "Duplicate referral",
+            "referred_from_appointment_id": source_id,
+        },
+    )
+    assert dup.status_code == 409

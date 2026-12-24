@@ -1,6 +1,7 @@
 """FastAPI application for the SwasthyaSetu clinical continuity MVP."""
 
 import asyncio
+import inspect
 import logging
 import json
 import os
@@ -292,7 +293,34 @@ HOSPITALS = [
     "Medical College Kolkata",
 ]
 DEPARTMENTS = list(ai.OPD_DEPARTMENTS)
+ALLOWED_DEPARTMENTS = set(DEPARTMENTS) | {"Pulmonology"}
+ANCHOR_HOSPITALS = {
+    "9000000011": "Burdwan District Hospital",
+    "9000000012": "SSKM Hospital Kolkata",
+}
+MAX_SPECIALIST_EXAM_BYTES = 16 * 1024
 MAX_CLINICAL_DOCUMENT_BYTES = 5 * 1024 * 1024
+
+
+def _departments_match(left: Optional[str], right: Optional[str]) -> bool:
+    norm_left = ai.normalize_department_name(left)
+    norm_right = ai.normalize_department_name(right)
+    return bool(norm_left and norm_right and norm_left.casefold() == norm_right.casefold())
+
+
+def _format_specialist_exam_summary(exam: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(exam, dict) or not exam:
+        return ""
+    parts: List[str] = []
+    for key, value in exam.items():
+        if value is None or value == "" or value is False:
+            continue
+        label = str(key).replace("_", " ").strip()
+        if isinstance(value, bool):
+            parts.append(f"{label}: yes")
+        else:
+            parts.append(f"{label}: {value}")
+    return "; ".join(parts[:16])
 MAX_CLINICAL_DOCUMENT_COUNT = 6
 ALLOWED_CLINICAL_DOCUMENT_TYPES = {
     "image/jpeg",
@@ -356,6 +384,7 @@ class AppointmentRequest(BaseModel):
     extracted_keywords: List[str] = Field(default_factory=list, max_length=12)
     triage_summary: str = Field(min_length=1, max_length=1000)
     referred_from_appointment_id: Optional[int] = Field(default=None, ge=1)
+    assigned_doctor_phone: Optional[str] = Field(default=None, max_length=15)
 
 
 class PrescriptionMedicine(BaseModel):
@@ -403,6 +432,9 @@ class CompleteAppointmentRequest(BaseModel):
     referral_hospital: Optional[str] = Field(default=None, max_length=200)
     referral_department: Optional[str] = Field(default=None, max_length=100)
     referral_reason: Optional[str] = Field(default=None, max_length=1000)
+    referred_to_department: Optional[str] = Field(default=None, max_length=100)
+    referred_to_doctor_phone: Optional[str] = Field(default=None, max_length=15)
+    specialist_exam_json: Optional[Dict[str, Any]] = None
     prescribed_meds: List[str] = Field(default_factory=list, max_length=30)
     allergies: List[str] = Field(default_factory=list, max_length=30)
     report_text: str = Field(default="", max_length=8000)
@@ -417,11 +449,15 @@ class CompleteAppointmentRequest(BaseModel):
         if self.referred and not all(
             (
                 self.referral_hospital and self.referral_hospital.strip(),
-                self.referral_department and self.referral_department.strip(),
+                (self.referral_department or self.referred_to_department or "").strip(),
                 self.referral_reason and self.referral_reason.strip(),
             )
         ):
             raise ValueError("A referral requires a hospital, department, and reason.")
+        if self.specialist_exam_json is not None:
+            encoded = json.dumps(self.specialist_exam_json, ensure_ascii=False)
+            if len(encoded.encode("utf-8")) > MAX_SPECIALIST_EXAM_BYTES:
+                raise ValueError("Specialist examination payload is too large.")
         return self
 
 
@@ -553,6 +589,29 @@ def _appointment_response(
             result[field] = []
     result["tests_ordered"] = bool(result.get("tests_ordered"))
     result["referred"] = bool(result.get("referred"))
+    raw_exam = result.get("specialist_exam_json")
+    if isinstance(raw_exam, str):
+        try:
+            parsed_exam = json.loads(raw_exam)
+            result["specialist_exam_json"] = parsed_exam if isinstance(parsed_exam, dict) else None
+        except (TypeError, json.JSONDecodeError):
+            result["specialist_exam_json"] = None
+    elif not isinstance(raw_exam, dict):
+        result["specialist_exam_json"] = None
+    if result.get("assigned_doctor_phone"):
+        assigned_profile = db.get_doctor_profile(str(result["assigned_doctor_phone"]))
+        if assigned_profile:
+            result["assigned_doctor_profile"] = assigned_profile
+    if result.get("referred_to_doctor_phone"):
+        referred_profile = db.get_doctor_profile(str(result["referred_to_doctor_phone"]))
+        if referred_profile:
+            result["referred_to_doctor_profile"] = referred_profile
+    if result.get("completed_by_doctor"):
+        completing_user = db.get_user(str(result["completed_by_doctor"]))
+        if completing_user and completing_user.get("phone"):
+            completing_profile = db.get_doctor_profile(str(completing_user["phone"]))
+            if completing_profile:
+                result["completed_by_doctor_profile"] = completing_profile
     appointment_id = result.get("id")
     if referral_bookings is not None and appointment_id is not None:
         booked_id = referral_bookings.get(int(appointment_id))
@@ -891,12 +950,49 @@ def health() -> Dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/doctors")
+def doctors(
+    hospital: Optional[str] = Query(default=None, max_length=200),
+    department: Optional[str] = Query(default=None, max_length=100),
+) -> Dict[str, List[Dict[str, Any]]]:
+    hospital_filter = hospital.strip() if hospital else None
+    rows = db.list_doctor_profiles(
+        hospital=hospital_filter,
+        department=department.strip() if department else None,
+    )
+    pathlabs = db.list_pathlab_nurses(hospital=hospital_filter)
+    public_fields = (
+        "phone",
+        "full_name",
+        "hospital",
+        "department",
+        "qualifications",
+        "registration_no",
+        "council",
+        "designation",
+        "experience_years",
+        "opd_schedule",
+        "room_label",
+        "sub_specialty",
+        "languages",
+        "is_specialist",
+    )
+    return {
+        "doctors": [
+            {key: row.get(key) for key in public_fields}
+            for row in rows
+        ],
+        "pathlabs": pathlabs,
+    }
+
+
 @app.get("/api/reference/suggest")
 async def reference_suggestions(
     type: Optional[Literal["medicine", "test", "disease"]] = Query(default=None),
     kind: Optional[Literal["medicine", "test", "disease"]] = Query(default=None),
     q: str = Query(default="", max_length=100),
     limit: int = Query(default=10, ge=1, le=20),
+    department: Optional[str] = Query(default=None, max_length=100),
     user: Dict[str, Any] = Depends(current_user),
 ) -> Dict[str, Any]:
     del user
@@ -909,7 +1005,7 @@ async def reference_suggestions(
         "kind": catalog_type,
         "query": q,
         "items": await medical_catalog.suggest_with_fallback(
-            catalog_type, q, limit=limit
+            catalog_type, q, limit=limit, department=department
         ),
     }
 
@@ -938,7 +1034,7 @@ def login(request: LoginRequest) -> Dict[str, Any]:
     account = authenticate(request.phone, request.password)
     if not account:
         raise HTTPException(status_code=401, detail="Invalid phone number or password.")
-    return {
+    response: Dict[str, Any] = {
         "access_token": issue_token(account["user_id"]),
         "token_type": "bearer",
         "user_id": account["user_id"],
@@ -948,6 +1044,11 @@ def login(request: LoginRequest) -> Dict[str, Any]:
         "hospital": account.get("hospital"),
         "department": account.get("department"),
     }
+    if account["role"] == "doctor" and account.get("phone"):
+        doctor_profile = db.get_doctor_profile(account["phone"])
+        if doctor_profile:
+            response["doctor_profile"] = doctor_profile
+    return response
 
 
 @app.post("/api/auth/register", status_code=201)
@@ -1004,7 +1105,12 @@ def register(request: RegisterRequest) -> Dict[str, Any]:
 
 @app.get("/api/auth/me")
 def me(user: Dict[str, Any] = Depends(current_user)) -> Dict[str, Any]:
-    return user
+    result = dict(user)
+    if result.get("role") == "doctor" and result.get("phone"):
+        doctor_profile = db.get_doctor_profile(result["phone"])
+        if doctor_profile:
+            result["doctor_profile"] = doctor_profile
+    return result
 
 
 @app.post("/api/triage")
@@ -1023,8 +1129,12 @@ def book_appointment(
     _require_role(user, "patient")
     if request.hospital not in HOSPITALS:
         raise HTTPException(status_code=422, detail="Choose a supported hospital.")
-    if request.department not in DEPARTMENTS:
+    if request.department not in ALLOWED_DEPARTMENTS:
         raise HTTPException(status_code=422, detail="Choose a supported OPD department.")
+    target_department = request.department
+    assigned_doctor_phone = (
+        request.assigned_doctor_phone.strip() if request.assigned_doctor_phone else None
+    )
     if request.referred_from_appointment_id is not None:
         source = db.get_appointment(request.referred_from_appointment_id)
         if not source:
@@ -1036,7 +1146,11 @@ def book_appointment(
             )
         if not (
             source.get("referred")
-            and (source.get("referral_hospital") or source.get("referral_department"))
+            and (
+                source.get("referral_hospital")
+                or source.get("referral_department")
+                or source.get("referred_to_department")
+            )
         ):
             raise HTTPException(
                 status_code=422,
@@ -1047,6 +1161,11 @@ def book_appointment(
                 status_code=409,
                 detail="This referral OPD has already been booked.",
             )
+        source_dept = source.get("referred_to_department") or source.get("referral_department")
+        if source_dept in ALLOWED_DEPARTMENTS:
+            target_department = source_dept
+        if not assigned_doctor_phone and source.get("referred_to_doctor_phone"):
+            assigned_doctor_phone = str(source["referred_to_doctor_phone"]).strip()
     try:
         appointment = db.create_appointment(
             {
@@ -1054,11 +1173,12 @@ def book_appointment(
                 "patient_username": user["user_id"],
                 "patient_name": user["display_name"],
                 "hospital": request.hospital,
-                "department": request.department,
+                "department": target_department,
                 "symptoms_raw": request.symptoms_raw.strip(),
                 "extracted_keywords": json.dumps(request.extracted_keywords, ensure_ascii=False),
                 "triage_summary": request.triage_summary.strip(),
                 "referred_from_appointment_id": request.referred_from_appointment_id,
+                "assigned_doctor_phone": assigned_doctor_phone,
             }
         )
     except Exception as exc:
@@ -1089,7 +1209,28 @@ def appointments(
             selected_hospital = user.get("hospital")
         elif selected_hospital not in HOSPITALS:
             raise HTTPException(status_code=422, detail="Choose a supported hospital filter.")
-        rows = db.list_appointments(hospital=selected_hospital, status="booked")
+        all_rows = db.list_appointments(hospital=selected_hospital, status="booked")
+        doctor_phone = user.get("phone")
+        doctor_profile = db.get_doctor_profile(doctor_phone) if doctor_phone else None
+        doctor_department = (
+            (doctor_profile or {}).get("department") or user.get("department")
+        )
+        is_anchor = bool(
+            doctor_phone
+            and ANCHOR_HOSPITALS.get(doctor_phone) == (selected_hospital or user.get("hospital"))
+        )
+        rows = []
+        for row in all_rows:
+            assigned_phone = row.get("assigned_doctor_phone")
+            row_dept = row.get("department")
+            if assigned_phone:
+                if doctor_phone and assigned_phone == doctor_phone:
+                    rows.append(row)
+            elif row_dept:
+                if _departments_match(row_dept, doctor_department):
+                    rows.append(row)
+            elif is_anchor:
+                rows.append(row)
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
     referral_bookings = db.list_referral_bookings([row["id"] for row in rows])
@@ -1169,6 +1310,7 @@ async def patient_history(
                 "symptoms": appointment["symptoms_raw"],
                 "diagnosis": appointment.get("diagnosis") or "",
                 "doctor_notes": appointment.get("doctor_notes") or "",
+                "specialist_exam_json": response.get("specialist_exam_json"),
                 "prescription_medicines": response["prescription_medicines"],
                 "ordered_tests": response["ordered_tests"],
                 "referral": {
@@ -1336,6 +1478,12 @@ async def finish_appointment(
     uploads: List[UploadFile] = []
     if request.headers.get("content-type", "").startswith("multipart/form-data"):
         form = await request.form()
+        raw_specialist_exam = form.get("specialist_exam_json")
+        parsed_specialist_exam = (
+            _parse_form_json(raw_specialist_exam) if raw_specialist_exam else None
+        )
+        if parsed_specialist_exam is not None and not isinstance(parsed_specialist_exam, dict):
+            raise HTTPException(status_code=422, detail="Invalid specialist examination data.")
         try:
             payload = CompleteAppointmentRequest(
                 consent=_form_bool(form.get("consent")),
@@ -1349,6 +1497,9 @@ async def finish_appointment(
                 referral_hospital=str(form.get("referral_hospital") or "") or None,
                 referral_department=str(form.get("referral_department") or "") or None,
                 referral_reason=str(form.get("referral_reason") or "") or None,
+                referred_to_department=str(form.get("referred_to_department") or "") or None,
+                referred_to_doctor_phone=str(form.get("referred_to_doctor_phone") or "") or None,
+                specialist_exam_json=parsed_specialist_exam,
                 prescribed_meds=_parse_form_list(form.get("prescribed_meds")),
                 allergies=_parse_form_list(form.get("allergies")),
                 report_text=str(form.get("report_text") or ""),
@@ -1377,11 +1528,22 @@ async def finish_appointment(
     )
     if payload.tests_ordered and not payload.ordered_tests:
         raise HTTPException(status_code=422, detail="Add at least one test when tests are ordered.")
+    referred_dept = (
+        payload.referred_to_department or payload.referral_department or ""
+    ).strip() or None
+    referred_doc_phone = (payload.referred_to_doctor_phone or "").strip() or None
     if payload.referred:
         if payload.referral_hospital not in HOSPITALS:
             raise HTTPException(status_code=422, detail="Choose a supported referral hospital.")
-        if payload.referral_department not in DEPARTMENTS:
+        if referred_dept not in ALLOWED_DEPARTMENTS:
             raise HTTPException(status_code=422, detail="Choose a supported referral department.")
+        if referred_doc_phone:
+            target_doc = db.get_doctor_profile(referred_doc_phone)
+            if not target_doc or target_doc["hospital"] != payload.referral_hospital:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Selected specialist does not match the referral hospital.",
+                )
     upload_data = await _read_clinical_uploads(uploads)
 
     facts = [
@@ -1423,12 +1585,16 @@ async def finish_appointment(
         )
     if payload.referred:
         facts.append(
-            "Active referral: {} / {}. Reason: {}.".format(
+            "Active referral: {} / {}{}. Reason: {}.".format(
                 payload.referral_hospital,
-                payload.referral_department,
+                referred_dept,
+                f" (Specialist phone: {referred_doc_phone})" if referred_doc_phone else "",
                 payload.referral_reason.strip(),
             )
         )
+    specialist_summary = _format_specialist_exam_summary(payload.specialist_exam_json)
+    if specialist_summary:
+        facts.append("Specialist examination findings: {}.".format(specialist_summary))
     if report_details:
         facts.append("Uploaded report details reviewed for this visit: {}.".format(report_details))
     completion = {
@@ -1441,8 +1607,15 @@ async def finish_appointment(
         ),
         "referred": payload.referred,
         "referral_hospital": payload.referral_hospital if payload.referred else None,
-        "referral_department": payload.referral_department if payload.referred else None,
+        "referral_department": referred_dept if payload.referred else None,
         "referral_reason": payload.referral_reason.strip() if payload.referred else None,
+        "referred_to_department": referred_dept if payload.referred else None,
+        "referred_to_doctor_phone": referred_doc_phone if payload.referred else None,
+        "specialist_exam_json": (
+            json.dumps(payload.specialist_exam_json, ensure_ascii=False)
+            if payload.specialist_exam_json is not None
+            else None
+        ),
         "diagnosis": diagnosis or None,
         "doctor_notes": doctor_notes or None,
         "completed_by_doctor": user["user_id"],
@@ -1841,11 +2014,33 @@ async def load_brief(
         brief_hospital = request.hospital
     if user["role"] == "doctor":
         patient_phone = patient["phone"]
+        doctor_profile = db.get_doctor_profile(user.get("phone") or "") if user.get("phone") else None
+        brief_department = (doctor_profile or {}).get("department") or user.get("department")
+    else:
+        brief_department = None
     await _flush_patient_memory_sync(patient_phone, timeout_seconds=3.0)
     try:
-        return ai.generate_brief(
-            memory_id, request.reason, brief_hospital, request.language
-        )
+        sig = inspect.signature(ai.generate_brief)
+        if "department" in sig.parameters:
+            result = ai.generate_brief(
+                memory_id,
+                request.reason,
+                brief_hospital,
+                request.language,
+                department=brief_department,
+            )
+        else:
+            result = ai.generate_brief(
+                memory_id, request.reason, brief_hospital, request.language
+            )
+        if isinstance(result, dict) and "specialty_lens" not in result:
+            normalized_lens = ai.normalize_department_name(brief_department) or "General"
+            result = {
+                **result,
+                "brief_department": normalized_lens,
+                "specialty_lens": normalized_lens,
+            }
+        return result
     except MemoryServiceError as exc:
         raise _memory_failure(exc)
     except ai.AIServiceError as exc:

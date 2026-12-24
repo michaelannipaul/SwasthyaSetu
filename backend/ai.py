@@ -25,13 +25,59 @@ MODEL_NAME = "gemini-3.1-flash-lite"
 FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite"
 OPD_DEPARTMENTS = (
     "General Medicine",
-    "Pulmonology",
+    "Pulmonary Medicine",
     "Cardiology",
-    "ENT",
-    "Orthopedics",
-    "Dermatology",
+    "Neurology",
+    "Endocrinology & Metabolism",
+    "Nephrology",
     "Gastroenterology",
+    "Orthopedics",
+    "Gynecology & Obstetrics",
+    "Pediatrics",
+    "General Surgery",
+    "ENT",
+    "Dermatology",
 )
+_DEPARTMENT_ALIASES = {
+    "pulmonology": "Pulmonary Medicine",
+}
+_SPECIALTY_LENS_FOCUS = {
+    "Pulmonary Medicine": (
+        "Prioritize chest X-ray / HRCT imaging impressions, SpO2, respiratory rate, "
+        "CURB-65 findings, WBC/CRP, prior antibiotics, and drug allergies."
+    ),
+    "Cardiology": (
+        "Prioritize blood pressure trajectory, heart rate and rhythm, ECG findings, "
+        "NYHA class / LVEF, lipid profile, chest pain episodes, troponin/BNP, and renal markers (eGFR/creatinine)."
+    ),
+    "Endocrinology & Metabolism": (
+        "Prioritize HbA1c, fasting/post-prandial glucose, eGFR, neuropathy/retinopathy screens, "
+        "thyroid values, and current diabetes or endocrine medications."
+    ),
+    "Neurology": (
+        "Prioritize GCS, motor deficits, cranial nerve findings, CT/MRI brain/spine summaries, "
+        "and seizure or stroke history."
+    ),
+    "Gynecology & Obstetrics": (
+        "Prioritize LMP and gestational age, G/P obstetric status, blood pressure and proteinuria, "
+        "fetal heart rate (FHR), hemoglobin/anemia, and teratogenic drug flags."
+    ),
+    "Pediatrics": (
+        "Prioritize weight (kg), age, fever duration, respiratory status, "
+        "weight-based dosing cautions, and immunization status."
+    ),
+}
+_DEFAULT_LENS_FOCUS = (
+    "Prioritize general continuity ordering, recorded allergies, abnormal lab results, "
+    "and active referrals."
+)
+
+
+def normalize_department_name(department: Optional[str]) -> Optional[str]:
+    if not department:
+        return None
+    cleaned = department.strip()
+    return _DEPARTMENT_ALIASES.get(cleaned.casefold(), cleaned)
 _active_model = MODEL_NAME
 _gemini_client: Optional[Any] = None
 _client_lock = threading.Lock()
@@ -167,6 +213,7 @@ def triage_symptoms(symptoms: str, language: str) -> Dict[str, Any]:
     )
     department = str(result.get("department") or "").strip()
     department_by_case = {name.casefold(): name for name in OPD_DEPARTMENTS}
+    department_by_case.update(_DEPARTMENT_ALIASES)
     department = department_by_case.get(department.casefold(), "General Medicine")
     keywords = _string_list(result.get("keywords"))[:12]
     reason = str(result.get("reason") or "").replace("\n", " ").strip()
@@ -212,19 +259,30 @@ def _memory_prompt(memory_text: str) -> str:
     )
 
 
-def generate_brief(user_id: str, reason: str, hospital: str, language: str) -> Dict[str, Any]:
+def generate_brief(
+    user_id: str,
+    reason: str,
+    hospital: str,
+    language: str,
+    department: Optional[str] = None,
+) -> Dict[str, Any]:
     memory_text = recall(user_id, cue=reason)
+    normalized_department = normalize_department_name(department)
+    lens_focus = _SPECIALTY_LENS_FOCUS.get(
+        normalized_department or "", _DEFAULT_LENS_FOCUS
+    )
+    specialty_lens = normalized_department or "General"
     result = _generate_json(
         _memory_prompt(memory_text)
-        + "\n{}. Return JSON with keys: allergies (array of strings), "
+        + "\n{}. Specialty lens ({}): {} Return JSON with keys: allergies (array of strings), "
         "medications (array of objects with name, dose, status), recent_tests "
         "(array of objects with name, date, hospital, result), summary (exactly two "
         "short sentences), and source_notes (string). Use only facts supported by memory. "
         "Do not interpret the reason for visit as a diagnosis.".format(
-            _language_instruction(language)
+            _language_instruction(language), specialty_lens, lens_focus
         ),
-        "Prepare a 30-second handoff for current hospital: {}. Reason for visit: {}.".format(
-            hospital, reason
+        "Prepare a 30-second handoff for current hospital: {} (department: {}). Reason for visit: {}.".format(
+            hospital, specialty_lens, reason
         ),
     )
     return {
@@ -236,6 +294,8 @@ def generate_brief(user_id: str, reason: str, hospital: str, language: str) -> D
         "summary": _summary_text(result.get("summary")),
         "source_notes": str(result.get("source_notes") or memory_text),
         "memory_text": memory_text,
+        "brief_department": specialty_lens,
+        "specialty_lens": specialty_lens,
     }
 
 

@@ -281,3 +281,44 @@ test("role tab layouts use the full desktop width and stack at tablet sizes", ()
   assert.match(styles, /\.booking-grid,\s*\.patient-records-grid,\s*\.patient-history-memory-grid\s*\{\s*display:\s*grid/);
   assert.match(styles, /@media\s*\(max-width:\s*860px\)\s*\{\s*\.booking-grid,\s*\.patient-records-grid,\s*\.patient-history-memory-grid,\s*\.clinical-columns\s*\{\s*grid-template-columns:\s*1fr/);
 });
+
+test("specialistExamConfig computes CURB-65 tiers and handles department fallback", async () => {
+  const vite = await createServer({
+    configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+  try {
+    const {
+      computeCurb65,
+      getSpecialistExamConfig,
+    } = await vite.ssrLoadModule("/src/config/specialistExamConfig.ts");
+
+    const low = computeCurb65({ respiratory_rate: 22, confusion: true });
+    assert.equal(low.score, 1);
+    assert.equal(low.tier, "low");
+
+    const moderate = computeCurb65({ respiratory_rate: 32, confusion: true });
+    assert.equal(moderate.score, 2);
+    assert.equal(moderate.tier, "moderate");
+
+    const high = computeCurb65({
+      respiratory_rate: 34,
+      confusion: true,
+      bun_gt_19: true,
+      bp_low: true,
+    });
+    assert.equal(high.score, 4);
+    assert.equal(high.tier, "high");
+
+    assert.equal(getSpecialistExamConfig("General Medicine"), null);
+    assert.equal(getSpecialistExamConfig("Pulmonology")?.hasCurb65, true);
+    assert.equal(getSpecialistExamConfig("Pulmonary Medicine")?.hasCurb65, true);
+    const ortho = getSpecialistExamConfig("Orthopedics");
+    assert.equal(ortho?.department, "Orthopedics");
+    assert.ok(ortho?.fields.some((f) => f.key === "key_exam_finding"));
+  } finally {
+    await vite.close();
+  }
+});

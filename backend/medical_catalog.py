@@ -1001,17 +1001,94 @@ def _external_disabled() -> bool:
     }
 
 
+_DEPARTMENT_CATALOG_BOOSTS = {
+    "pulmonary medicine": (
+        "hrct thorax", "sputum afb", "abg", "chest x-ray", "spirometry",
+        "azithromycin", "amoxicillin + clavulanic acid", "amoxicillin-clavulanate",
+        "salbutamol", "budesonide", "montelukast",
+    ),
+    "pulmonology": (
+        "hrct thorax", "sputum afb", "abg", "chest x-ray", "spirometry",
+        "azithromycin", "amoxicillin + clavulanic acid", "salbutamol", "budesonide",
+    ),
+    "cardiology": (
+        "ecg", "troponin i", "2d echo", "nt-probnp", "lipid profile",
+        "atorvastatin", "aspirin", "clopidogrel", "metoprolol", "ramipril",
+    ),
+    "endocrinology & metabolism": (
+        "hba1c", "fasting blood sugar", "post prandial blood sugar", "tsh",
+        "metformin", "glimepiride", "empagliflozin", "insulin glargine", "levothyroxine",
+    ),
+    "neurology": (
+        "ct brain", "mri brain", "eeg", "nerve conduction",
+        "levetiracetam", "aspirin", "clopidogrel", "atorvastatin",
+    ),
+    "nephrology": (
+        "serum creatinine", "egfr", "urine routine", "urine albumin", "electrolytes",
+        "furosemide", "telmisartan", "sodium bicarbonate",
+    ),
+    "gastroenterology": (
+        "liver function test", "lft", "ultrasound abdomen", "upper gi endoscopy",
+        "pantoprazole", "ursodeoxycholic acid", "rifaximin",
+    ),
+    "gynecology & obstetrics": (
+        "cbc", "urine routine", "usg obstetrics", "ogtt", "thyroid",
+        "ferrous sulfate", "folic acid", "calcium", "labetalol",
+    ),
+    "pediatrics": (
+        "cbc", "crp", "chest x-ray", "blood culture",
+        "paracetamol", "amoxicillin", "azithromycin", "ors", "zinc",
+    ),
+}
+
+
+def _boost_for_department(
+    records: List[Dict[str, Any]], department: Optional[str]
+) -> List[Dict[str, Any]]:
+    if not department or not records:
+        return records
+    boost_terms = _DEPARTMENT_CATALOG_BOOSTS.get(department.casefold().strip())
+    if not boost_terms:
+        return records
+
+    def _priority(record: Dict[str, Any]) -> int:
+        haystack = " ".join(
+            [
+                str(record.get("name") or ""),
+                str(record.get("code") or ""),
+                " ".join(str(alias) for alias in (record.get("aliases") or [])),
+            ]
+        ).casefold()
+        for idx, term in enumerate(boost_terms):
+            if term in haystack:
+                return idx
+        return len(boost_terms)
+
+    return [
+        item
+        for _, item in sorted(
+            enumerate(records),
+            key=lambda pair: (_priority(pair[1]), pair[0]),
+        )
+    ]
+
+
 async def suggest_with_fallback(
     kind: str,
     query: str,
     limit: int = 12,
+    department: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """Return local Indian matches first, then bounded and cached NLM results."""
     bounded_limit = max(1, min(int(limit), 12))
-    local_records = [
-        {**record, "source": "local"}
-        for record in suggest(kind, query, limit=bounded_limit)
-    ]
+    fetch_limit = max(bounded_limit, 24) if department else bounded_limit
+    local_records = _boost_for_department(
+        [
+            {**record, "source": "local"}
+            for record in suggest(kind, query, limit=fetch_limit)
+        ],
+        department,
+    )[:bounded_limit]
     if (
         len(local_records) >= bounded_limit
         or len(query.strip()) < 2
