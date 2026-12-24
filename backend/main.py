@@ -273,6 +273,13 @@ async def _sync_or_queue_memory(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.initialize_database()
+    import seed_doctors
+
+    if (
+        len(db.list_doctor_profiles()) < len(seed_doctors.DOCTOR_ROSTER)
+        or len(db.list_pathlab_nurses()) < len(seed_doctors.PATHLAB_ROSTER)
+    ):
+        seed_doctors.seed_doctors()
     yield
 
 
