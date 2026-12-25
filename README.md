@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🩺 SwasthyaSetu — Care, Carried Forward
+<img src="frontend/public/swasthyasetu-logo.png" alt="SwasthyaSetu Logo" width="84" />
+
+# SwasthyaSetu — Care, Carried Forward
 ### *The next hospital shouldn't start from zero.*
 
 **Studio1 Buildathon 2026 Finale** · Bilingual (`English` / `বাংলা`) Patient, Doctor & Pathlab Continuity Platform
@@ -30,9 +32,10 @@ In public healthcare networks, patients frequently move from district hospitals 
 | Module | What It Delivers |
 |---|---|
 | 🌐 **Bilingual Experience (`EN` / `বাংলা`)** | Full English & Bengali UI, AI symptom triage, clinical summaries, and specialist examination labels. |
-| 🤖 **AI Symptom Triage & Slot Choice** | Routes free-text symptoms (English or Banglish/বাংলা) to one of **13 OPD departments**, then lets patients pick their **Hospital**, **Doctor**, and **OPD Shift Timings** (`Mon/Wed/Fri` vs. `Tue/Thu/Sat`). |
-| 🏥 **4-Hospital, 13-Dept Roster + Pathlabs** | Idempotent roster covering **Burdwan District Hospital**, **SSKM Hospital Kolkata**, **NRS Medical College**, and **Medical College Kolkata**—each with all 13 departments and a dedicated **Pathology Lab** nurse. |
-| 🔒 **Department-Isolated OPD Queues** | Specialists see only patients booked for their hospital & department (or explicitly referred to them), preventing cross-department queue clutter. |
+| 🤖 **Voice + AI Symptom Triage & Slot Choice** | Speak (🎙️ **EN / বাংলা** via Gemini audio transcription) or type symptoms to route across **13 OPD departments**, then pick **Hospital**, **Doctor**, and **OPD Shift Timings** (`Mon/Wed/Fri` vs. `Tue/Thu/Sat`). |
+| 🏥 **4 Hospitals · 57 Doctors · 4 Pathlabs** | Auto-seeded roster covering **Burdwan District Hospital**, **SSKM Hospital Kolkata**, **NRS Medical College**, and **Medical College Kolkata**—every hospital has all 13 departments and a dedicated **Pathology Lab** nurse. |
+| 🔒 **Hospital & Dept-Isolated Queues** | Doctors see only patients at their assigned hospital & department (or assigned to them); Pathlabs see only their own hospital's orders (`403` on cross-hospital queries). |
+| 🪪 **14-Digit ABHA ID (ABDM Ready)** | Patients can link an optional **14-digit ABHA Health ID** at signup or in **History & memory**, surfaced to receiving doctors in clinical history. |
 | 🧠 **30-Second Specialty-Lens Geniffy Brief** | `recall()` pulls patient history into `<memory>...</memory>` before Gemini synthesizes a 2-sentence brief tailored to the doctor's specialty (e.g., **Pulmonary**, **Cardiology**, **Endocrinology**, **Neurology**, **OBG**, **Pediatrics**). |
 | 📋 **Config-Driven Specialist Examination** | Dynamic bedside exam panels keyed by department—including a **live CURB-65 Pneumonia Severity Score (0–5)** with risk tiers in Pulmonary Medicine, NYHA/LVEF in Cardiology, HbA1c/eGFR in Endocrinology, GCS in Neurology, weight-dosing cautions in Pediatrics, and preeclampsia checks in OBG. |
 | 🔀 **3-Step Cascading Referrals (Strictly One-Time)** | Doctors refer via `Hospital → Department → Specialist` (with room & schedule preview). Patients book with one click; `referred_from_appointment_id` + a partial unique index enforce **strict one-time booking** (`409` on duplicates, button locks to **OPD booked** across reloads). |
@@ -157,8 +160,8 @@ Push-Location frontend; npm test; npm run build; Pop-Location
 
 ## 📡 API Overview
 
-- **Auth & Directory:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `GET /api/doctors`, `GET /api/hospitals`, `GET /api/health`
-- **Triage & OPD Flow:** `POST /api/triage`, `POST /api/appointments`, `GET /api/appointments`, `POST /api/appointments/{id}/complete`
+- **Auth & Directory:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/abha`, `GET /api/doctors`, `GET /api/hospitals`, `GET /api/health`
+- **Triage & OPD Flow:** `POST /api/triage`, `POST /api/triage/transcribe`, `POST /api/appointments`, `GET /api/appointments`, `POST /api/appointments/{id}/complete`
 - **Pathlab & Documents:** `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`, `GET /api/documents/{doc_id}`
 - **Continuity & AI:** `GET /api/patients/{phone}/history`, `POST /api/brief`, `POST /api/check`, `POST /api/continue`, `POST /api/prescription/ocr`, `POST /api/visits`
 - **Memory Vault & Sync:** `GET /api/memory`, `PATCH /api/memory/{memory_id}`, `DELETE /api/memory`, `POST /api/memory-sync/retry`
