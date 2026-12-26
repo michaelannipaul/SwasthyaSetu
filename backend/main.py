@@ -272,21 +272,32 @@ async def _sync_or_queue_memory(
     )
 
 
+def _startup_db_init_and_seed() -> None:
+    try:
+        db.initialize_database()
+        import seed_doctors
+
+        removed = (
+            db.remove_legacy_user_by_name("Sulekha Mitra")
+            + db.remove_legacy_user_by_name("Nurse Example")
+        )
+        if (
+            removed > 0
+            or len(db.list_doctor_profiles()) < len(seed_doctors.DOCTOR_ROSTER)
+            or len(db.list_pathlab_nurses()) < len(seed_doctors.PATHLAB_ROSTER)
+        ):
+            seed_doctors.seed_doctors()
+    except Exception:
+        logger.exception("Background startup DB init/seed failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db.initialize_database()
-    import seed_doctors
-
-    removed = (
-        db.remove_legacy_user_by_name("Sulekha Mitra")
-        + db.remove_legacy_user_by_name("Nurse Example")
-    )
-    if (
-        removed > 0
-        or len(db.list_doctor_profiles()) < len(seed_doctors.DOCTOR_ROSTER)
-        or len(db.list_pathlab_nurses()) < len(seed_doctors.PATHLAB_ROSTER)
-    ):
-        seed_doctors.seed_doctors()
+    threading.Thread(
+        target=_startup_db_init_and_seed,
+        name="startup-db-init",
+        daemon=True,
+    ).start()
     yield
 
 

@@ -34,7 +34,9 @@ def _connection() -> Iterator[Any]:
                 "PostgreSQL is configured but psycopg is not installed. "
                 "Install backend/requirements.txt."
             ) from exc
-        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as connection:
+        with psycopg.connect(
+            DATABASE_URL, row_factory=dict_row, connect_timeout=10
+        ) as connection:
             yield connection
         return
 
