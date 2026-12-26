@@ -1,172 +1,212 @@
-<div align="center">
+<p align="center">
+  <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
+</p>
 
-<img src="frontend/public/swasthyasetu-logo.png" alt="SwasthyaSetu Logo" width="84" />
+<h1 align="center">SwasthyaSetu</h1>
 
-# SwasthyaSetu — Care, Carried Forward
-### *The next hospital shouldn't start from zero.*
+<p align="center">Bilingual (English / বাংলা) OPD booking and patient-controlled clinical continuity across West Bengal government hospitals — so the next hospital never starts from zero.</p>
 
-**Studio1 Buildathon 2026 Finale** · Bilingual (`English` / `বাংলা`) Patient, Doctor & Pathlab Continuity Platform
+<p align="center">
+  <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
+  <img src="https://img.shields.io/badge/Track-Healthcare-f26a1b?style=flat-square" alt="Healthcare Track" />
+  <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
+  <img src="https://img.shields.io/badge/Privacy-Zero--PII%20%2B%20Consent%20Gate-087E83?style=flat-square" alt="Zero-PII and Consent Gate" />
+</p>
 
-[![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.0-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![PostgreSQL](https://img.shields.io/badge/Neon_PostgreSQL-SQLite_Fallback-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://neon.tech/)
-[![Gemini](https://img.shields.io/badge/Google_Gemini-AI_Triage_%26_Briefs-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white)](https://ai.google.dev/)
-[![Geniffy](https://img.shields.io/badge/Geniffy-Patient_Memory_Engine-087E83?style=for-the-badge)](https://geniffy.com/)
-
-</div>
-
----
-
-## 💡 Why SwasthyaSetu?
-
-In public healthcare networks, patients frequently move from district hospitals (e.g., **Burdwan District Hospital**) to tertiary referral centers (e.g., **SSKM Hospital Kolkata**, **NRS Medical College**, **Medical College Kolkata**). When they arrive at the next OPD, prescriptions are lost, allergies aren't flagged, duplicate lab tests are ordered, and specialists spend precious minutes reconstructing history from scratch.
-
-**SwasthyaSetu** bridges this gap with **patient-controlled clinical continuity**, **AI-assisted bilingual triage**, **department-isolated specialist queues**, and a **30-second specialty-lens handoff brief**.
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#the-problem">Problem</a> ·
+  <a href="#how-geniffy-is-used">Geniffy</a> ·
+  <a href="#privacy--security-architecture">Privacy</a> ·
+  <a href="#run-it-locally">Run it</a> ·
+  <a href="#team">Team</a>
+</p>
 
 ---
 
-## ✨ Key Features
+## Demo
 
-| Module | What It Delivers |
-|---|---|
-| 🌐 **Bilingual Experience (`EN` / `বাংলা`)** | Full English & Bengali UI, AI symptom triage, clinical summaries, and specialist examination labels. |
-| 🤖 **Voice + AI Symptom Triage & Slot Choice** | Speak (🎙️ **EN / বাংলা** via Gemini audio transcription) or type symptoms to route across **13 OPD departments**, then pick **Hospital**, **Doctor**, and **OPD Shift Timings** (`Mon/Wed/Fri` vs. `Tue/Thu/Sat`). |
-| 🏥 **4 Hospitals · 57 Doctors · 4 Pathlabs** | Auto-seeded roster covering **Burdwan District Hospital**, **SSKM Hospital Kolkata**, **NRS Medical College**, and **Medical College Kolkata**—every hospital has all 13 departments and a dedicated **Pathology Lab** nurse. |
-| 🔒 **Hospital & Dept-Isolated Queues** | Doctors see only patients at their assigned hospital & department (or assigned to them); Pathlabs see only their own hospital's orders (`403` on cross-hospital queries). |
-| 🪪 **14-Digit ABHA ID (ABDM Ready)** | Patients can link an optional **14-digit ABHA Health ID** at signup or in **History & memory**, surfaced to receiving doctors in clinical history. |
-| 🧠 **30-Second Specialty-Lens Geniffy Brief** | `recall()` pulls patient history into `<memory>...</memory>` before Gemini synthesizes a 2-sentence brief tailored to the doctor's specialty (e.g., **Pulmonary**, **Cardiology**, **Endocrinology**, **Neurology**, **OBG**, **Pediatrics**). |
-| 📋 **Config-Driven Specialist Examination** | Dynamic bedside exam panels keyed by department—including a **live CURB-65 Pneumonia Severity Score (0–5)** with risk tiers in Pulmonary Medicine, NYHA/LVEF in Cardiology, HbA1c/eGFR in Endocrinology, GCS in Neurology, weight-dosing cautions in Pediatrics, and preeclampsia checks in OBG. |
-| 🔀 **3-Step Cascading Referrals (Strictly One-Time)** | Doctors refer via `Hospital → Department → Specialist` (with room & schedule preview). Patients book with one click; `referred_from_appointment_id` + a partial unique index enforce **strict one-time booking** (`409` on duplicates, button locks to **OPD booked** across reloads). |
-| 💊 **Local-First Catalog + Clash Safety Checks** | **1,320+ local entries** (650+ medicines, 280+ tests, 370+ ICD-10 diagnoses) with department-boosted autocomplete and bounded NIH NLM ClinicalTables fallback, plus allergy/duplicate-test safety checks via Geniffy. |
-| 🧪 **Pathlab Diagnostics & Document Vault** | Doctor-ordered tests flow directly to that hospital's Pathlab nurse queue. Nurses publish structured numeric/qualitative/imaging results + up to **6 JPEG/PNG/WebP/PDF attachments** (5 MB max each, stored as DB blobs). |
-| 🛡️ **Outbox Reliability & Patient Memory Control** | Transient Geniffy failures are queued in `memory_sync_outbox` for automatic/manual retry. Patients can inspect, correct, or **Forget All Memory** at any time. |
+| | |
+| --- | --- |
+| Video (3 minutes) | https://youtu.be/tc3t4XnJOx0 |
+| Live app | https://swasthya-setu-eta.vercel.app |
+| Code repository | https://github.com/michaelannipaul/SwasthyaSetu |
+| Track / Statement | Healthcare · [Buildathon 2026 Problem Statements](https://www.buildathon.studio1hq.com/problem-statements) |
+| Demo password | `demo123` (use the quick-login cards or `☰ Doctors & Pathlabs` drawer on Sign In) |
 
----
+## The problem
 
-## 🏗️ System Architecture
+In public healthcare networks, patients frequently travel from district hospitals (e.g., **Burdwan District Hospital**) to tertiary referral centers (e.g., **SSKM Hospital Kolkata**, **NRS Medical College**, **Medical College Kolkata**). When they reach the next OPD, prior prescriptions are lost, drug allergies aren't flagged, duplicate lab tests get ordered, and specialists spend precious consultation time reconstructing history from scratch. Meanwhile, healthcare data is deeply sensitive — doctors should never access past records without patient consent, and third-party memory stores must never hold login credentials or raw PII.
+
+## What we built
+
+**SwasthyaSetu** is a bilingual (`English` / `বাংলা`) platform connecting **Patients**, **Doctors**, and **Pathlab Nurses** across **4 government hospitals, 57 doctors, 13 departments, and 4 Pathlabs**:
+
+- **Voice & AI Symptom Triage + Slot Choice:** Patients describe symptoms via text or 🎙️ **Bengali/English voice-to-text** (Gemini multimodal). The app recommends a department and lets patients choose the exact **Hospital**, **Doctor**, and **OPD Shift Timings** (`Mon/Wed/Fri` vs. `Tue/Thu/Sat`), plus link an optional **14-digit ABHA Health ID**.
+- **Specialist Consultation & 30-Second Brief:** Doctors get **department-isolated queues**, a **30-second specialty-lens clinical brief** powered by Geniffy + Gemini, config-driven **Specialist Examination panels** (including a **live CURB-65 Pneumonia Severity Score 0–5** in Pulmonary Medicine), department-boosted autocomplete (`1,320+` local medicines/tests/ICD-10 codes + NIH NLM fallback), and allergy/duplicate-test clash checks.
+- **One-Time Cascading Referrals, Pathlab & Printable Templates:** Doctors refer via `Hospital → Department → Specialist` (strictly **one-time booking** enforced by a DB unique index + HTTP `409`). Pathlab nurses upload structured auto-flagged reports with up to 6 image/PDF attachments (plus softcopy notes for physical X-ray plates). Patients and clinicians get **single-page A4 self-printable Government OPD Prescriptions (`RX-*`) & Pathlab Reports (`LAB-*`)**.
+
+## How Geniffy is used
+
+| Step | What happens | Code |
+| --- | --- | --- |
+| **Save** | After a doctor completes a visit (with explicit consent) or a Pathlab nurse publishes a report, `remember()` strips PII via `scrub_pii_for_memory()` and writes verified clinical continuity notes into the patient's isolated Geniffy space. Transient failures queue in `memory_sync_outbox` for automatic/manual retry. | [backend/memory.py](backend/memory.py) · [backend/main.py](backend/main.py) |
+| **Return** | The patient returns for a follow-up visit or books a referred OPD at another hospital (e.g., Burdwan District Hospital → SSKM Hospital Kolkata Pulmonary Medicine). | [frontend/src/App.jsx](frontend/src/App.jsx) · [backend/main.py](backend/main.py) |
+| **Retrieve** | When visit consent is granted, `recall()` calls `space_for(user_id).briefing(cue=...)` for the 30-second specialty-lens brief and allergy/duplicate-test clash checks; `get_context()` powers the structured **History & memory** view. | [backend/memory.py](backend/memory.py) · [backend/ai.py](backend/ai.py) |
+| **Continue** | The receiving specialist instantly sees prioritized allergies, recent lab results, prior antibiotics, and saved specialist exam findings (e.g., `SpO2`, `CURB-65`), avoiding repeat tests and unsafe prescriptions. | [backend/ai.py](backend/ai.py) · [backend/main.py](backend/main.py) |
+
+- **Spaces:** Strictly one isolated Geniffy space per patient (`user_<id>`).
+- **Data:** Synthetic demo data only (`WBMC-DEMO-*` IDs). Login credentials (`phone`, `password_hash`, `abha_id`) **never leave PostgreSQL/SQLite**. Patients can inspect, edit, or **Forget All Memory** (`forget()`) at any time.
+
+## Privacy & security architecture
+
+- **Zero-PII Geniffy Scrubber (`backend/memory.py`):** Redacts 14-digit ABHA IDs (`[REDACTED-ABHA]`), Indian phone numbers (`[REDACTED-PHONE]`), and emails (`[REDACTED-EMAIL]`) before sending clinical notes to Geniffy in `remember()` and `correct_memory()`.
+- **Patient-Controlled Read Consent Gate (`backend/db.py`, `backend/main.py`):** Per-appointment `history_access_consent` flag controlled exclusively by the patient via `PATCH /api/appointments/{id}/consent` (**Lock records / Allow access**). Revoking consent immediately blocks doctor calls to `POST /api/brief` and `GET /api/patients/{phone}/history` with **HTTP `403`**.
+- **Append-Only Clinical Access Audit Log (`clinical_audit_logs`):** Records every `consent_revoked`, `consent_granted`, `brief_view`, and `history_view` event with `ALLOWED` / `BLOCKED` status. Viewable exclusively by the patient via `GET /api/audit-logs` (doctors receive `403`).
+- **Strict Hospital & Department Isolation:** Doctors and Pathlab nurses cannot query or mutate records belonging to another hospital (`403` on cross-hospital or `hospital=all` queries).
+
+## Impact
+
+- **Zero restarted histories on referral:** A receiving tertiary-hospital specialist reads a **30-second specialty-lens brief** instead of spending 5–10 minutes deciphering paper prescriptions.
+- **Zero duplicate referral bookings:** Database-enforced `referred_from_appointment_id` unique constraint locks every referral OPD to strictly **one booking** (`409` on duplicates).
+- **Full patient transparency & consent:** Patients control record sharing **per visit** and see every `ALLOWED` and `BLOCKED` clinician read in an immutable audit log.
+- **Self-printable A4 records:** Patients can print official-format OPD prescriptions and Pathlab reports directly from their phone or computer without queueing again for hard copies.
+
+## How it works
 
 ```mermaid
 flowchart LR
     subgraph Client["Frontend (React 18 + Vite 6 + Tailwind v4)"]
-        UI["Patient · Doctor · Nurse Portals<br/>EN / বাংলা · Staff Side Menu"]
+        UI["Patient · Doctor · Pathlab Portals<br/>EN / বাংলা · A4 Print Templates"]
         Exam["Specialist Exam Config<br/>(Live CURB-65 & Dept Panels)"]
     end
 
     subgraph API["Backend (FastAPI + Python)"]
-        Auth["Scrypt Phone Auth + HMAC Bearer"]
-        Routes["REST API<br/>Triage · Queue · Referrals · Labs · Docs"]
-        Catalog["Medical Catalog<br/>(1,320+ Local + NIH NLM Fallback)"]
+        Auth["Scrypt Auth + HMAC Bearer<br/>Hospital & Consent Gate (403)"]
+        Scrub["Zero-PII Scrubber<br/>(ABHA / Phone / Email)"]
         Outbox["memory_sync_outbox<br/>Idempotent Retry Queue"]
+        Catalog["Medical Catalog<br/>(1,320+ Local + NIH NLM Fallback)"]
     end
 
     subgraph Data["Persistence & Intelligence"]
-        DB[("Neon PostgreSQL<br/>(or SQLite Fallback)")]
-        Geniffy["Geniffy Memory Engine<br/>(Per-Patient Isolated Spaces)"]
-        Gemini["Google Gemini<br/>(Triage · Brief · Clash Check · OCR)"]
+        DB[("Neon PostgreSQL<br/>(Auth · Consent · Audit Logs)")]
+        Geniffy["Geniffy Memory Engine<br/>(Per-Patient Zero-PII Spaces)"]
+        Gemini["Google Gemini<br/>(Triage · Voice · Specialty Briefs)"]
     end
 
-    UI <--> Routes
-    Exam --> Routes
-    Routes --> Auth
-    Routes --> Catalog
-    Routes --> DB
-    Routes --> Outbox
+    UI <--> Auth
+    Exam --> Auth
+    Auth --> DB
+    Auth --> Catalog
+    Auth --> Scrub
+    Scrub --> Outbox
     Outbox --> Geniffy
-    Routes <--> Geniffy
-    Routes <--> Gemini
+    Auth <--> Geniffy
+    Auth <--> Gemini
 ```
 
----
+1. **Frontend** renders role-scoped portals for Patients, Doctors, and Pathlab Nurses with bilingual `EN / বাংলা` support, a corner `☰ Doctors & Pathlabs` switcher, live `CURB-65` exam panels, consent controls, audit log view, and single-page A4 print sheets.
+2. **Backend** enforces `scrypt` phone auth, HMAC bearer tokens, strict hospital/department scoping, per-visit patient consent gates, append-only audit logging, one-time referral locks, and medical catalog autocomplete.
+3. **Gemini** powers bilingual symptom triage, multimodal Bengali/English voice-to-text transcription, clash safety checks, and specialty-lens 30-second clinical briefs.
+4. **Geniffy** (`backend/memory.py`) acts as the isolated, zero-PII clinical continuity memory layer with an idempotent DB-backed outbox retry queue.
 
-## 🧰 Tech Stack
+## Project structure
 
-- **Frontend:** React `18.3`, Vite `6.0`, Tailwind CSS `v4`, Lucide React icons, Node native test runner (`node --test` + `@babel/parser` + `renderToStaticMarkup`)
-- **Backend:** FastAPI, Uvicorn, Pydantic v2, `psycopg` v3 (Neon PostgreSQL) with automatic in-memory SQLite fallback, `hashlib.scrypt` + HMAC-SHA256 tokens, `pytest`
-- **AI & Clinical Memory:** `google-genai` (Gemini), `geniffy` SDK (`backend/memory.py` as single integration point), NIH NLM ClinicalTables API (RxTerms, LOINC, ICD-10-CM)
+```text
+.
+├── README.md                    # this file
+├── .gitignore                   # excludes .env and local artifacts
+├── backend/
+│   ├── .env.example             # required keys (no secret values)
+│   ├── memory.py                # the ONLY module that talks to Geniffy (+ Zero-PII scrubber)
+│   ├── main.py                  # FastAPI routes, consent gate, audit logs, outbox sync
+│   ├── db.py                    # Neon PostgreSQL + SQLite schema & idempotent migrations
+│   ├── ai.py                    # Gemini triage, voice transcription, specialty briefs
+│   ├── auth.py                  # Scrypt password hashing & HMAC bearer tokens
+│   ├── seed_doctors.py          # Idempotent seed for 4 hospitals, 57 doctors, 4 Pathlabs
+│   ├── medical_catalog.py       # 1,320+ local catalog + NIH NLM ClinicalTables fallback
+│   └── test_*.py                # 55 automated backend tests (pytest)
+└── frontend/
+    └── src/
+        ├── App.jsx              # Patient, Doctor & Pathlab portals, consent & audit UI
+        ├── config/              # Config-driven specialist exams & live CURB-65 calculator
+        ├── style.css            # Teal clinical UI & A4 @media print stylesheets
+        └── *.test.js            # 9 automated frontend unit tests (node --test)
+```
 
----
-
-## 🚀 Quick Local Setup (Windows PowerShell)
-
-**Prerequisites:** Python `3.9+` and Node.js `18+`
-
-1. **Configure environment:**
-   ```powershell
-   Copy-Item backend\.env.example backend\.env
-   notepad backend\.env
-   ```
-   Add your `GENIFFY_API_KEY`, `GEMINI_API_KEY`, and optionally `DATABASE_URL` (Neon PostgreSQL), `APP_SECRET_KEY`, `DOCTOR_ADMIN_CODE`, and `NURSE_ADMIN_CODE`.
-
-2. **Install backend dependencies & seed the multi-hospital roster:**
-   ```powershell
-   cd backend
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   python -m pip install -r requirements.txt
-   python seed_doctors.py --dry-run
-   python seed_doctors.py
-   ```
-
-3. **Start the FastAPI server:**
-   ```powershell
-   uvicorn main:app --reload --host 127.0.0.1 --port 8000
-   ```
-
-4. **Start the Vite frontend (in a second PowerShell window):**
-   ```powershell
-   cd frontend
-   npm install
-   npm run dev
-   ```
-   Open **http://localhost:5173** in your browser.
-
----
-
-## 🔑 Demo Accounts (`password: demo123`)
-
-Use the quick-login cards on the sign-in page or click **`☰ Doctors & Pathlabs`** in the top-right corner to browse every doctor and pathlab by hospital:
-
-| Role | Phone | Account / Hospital |
-|---|---|---|
-| **Patient** | `9000000001` | Rahul Das *(demo patient)* |
-| **Patient** | `9000000002` | Anita Roy *(demo patient)* |
-| **Doctor (Anchor)** | `9000000011` | Dr. Arindam Sen · Burdwan District Hospital (`General Medicine`) |
-| **Doctor (Cardio)** | `9000000042` / `9000000043` | Dr. Supratim Basu / Dr. Madhumita Sengupta · Burdwan (`Cardiology`) |
-| **Doctor (Anchor)** | `9000000012` | Dr. Subhajit Chatterjee · SSKM Hospital Kolkata (`Pulmonary Medicine`) |
-| **Doctor (Cardio)** | `9000000031` | Dr. Indranil Mukherjee · SSKM Hospital Kolkata (`Cardiology`) |
-| **Pathlab Nurse** | `9000000021` | Priya Das · Burdwan District Hospital (`Pathology Lab`) |
-| **Pathlab Nurse** | `9000000022` | Riya Sen · SSKM Hospital Kolkata (`Pathology Lab`) |
-| **Pathlab Nurse** | `9000000023` | Sutapa Mondal · NRS Medical College (`Pathology Lab`) |
-| **Pathlab Nurse** | `9000000024` | Anindita Ghosh · Medical College Kolkata (`Pathology Lab`) |
-
----
-
-## 🧪 Automated Test Suite
+## Run it locally
 
 ```powershell
-# Backend unit & API tests (isolated in-memory SQLite + mocked Geniffy/NLM)
+git clone https://github.com/michaelannipaul/SwasthyaSetu.git
+cd SwasthyaSetu
+
+# 1. Configure backend environment
+Copy-Item backend\.env.example backend\.env   # add GENIFFY_API_KEY, GEMINI_API_KEY, optional DATABASE_URL
+
+# 2. Install backend deps & start API
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python seed_doctors.py
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
+
+# 3. In a second terminal, start frontend
+cd frontend
+npm install
+npm run dev
+```
+
+Never commit `.env`. Keep `GENIFFY_API_KEY` and `GEMINI_API_KEY` in server code only.
+
+### Run automated tests
+
+```powershell
+# Backend (55 offline pytest tests)
 .\backend\.venv\Scripts\python.exe -m pytest backend -v --ignore=backend\test_geniffy.py
 
-# Live Geniffy integration smoke test (requires GENIFFY_API_KEY in backend/.env)
-.\backend\.venv\Scripts\python.exe -m pytest -q backend\test_geniffy.py
-
-# Frontend unit tests + production build
+# Frontend (9 unit tests + production build)
 Push-Location frontend; npm test; npm run build; Pop-Location
 ```
 
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Frontend | React 18, Vite 6, Tailwind CSS v4, Lucide React (deployed on Vercel) |
+| Backend | FastAPI, Uvicorn, Pydantic v2, `psycopg` v3 (deployed on Render) |
+| Database | Neon PostgreSQL (with SQLite fallback for local dev & tests) |
+| AI model | Google Gemini (`google-genai`) — triage, voice-to-text, specialty briefs |
+| Memory | Geniffy (`backend/memory.py`) with Zero-PII scrubber & outbox retry queue |
+| Catalog | Local 1,320+ entries + NIH NLM ClinicalTables API (RxTerms, LOINC, ICD-10-CM) |
+
+## Demo accounts (`password: demo123`)
+
+| Role | Phone | Hospital / Account |
+| --- | --- | --- |
+| Patient | `9000000001` | Rahul Das |
+| Patient | `9000000002` | Anita Roy |
+| Doctor (Anchor) | `9000000011` | Dr. Arindam Sen · Burdwan District Hospital (`General Medicine`) |
+| Doctor (Anchor) | `9000000012` | Dr. Subhajit Chatterjee · SSKM Hospital Kolkata (`Pulmonary Medicine`) |
+| Doctor (Cardio) | `9000000031` | Dr. Indranil Mukherjee · SSKM Hospital Kolkata (`Cardiology`) |
+| Pathlab Nurse | `9000000021`–`9000000024` | Burdwan (`21`), SSKM (`22`), NRS (`23`), Medical College Kolkata (`24`) |
+
+## Team
+
+| Name | Role | GitHub |
+| --- | --- | --- |
+| Aniruddha Paul | Full-Stack, AI & Architecture | [@michaelannipaul](https://github.com/michaelannipaul) |
+
+## Submission checklist
+
+- [x] The demo shows save, return, retrieve and continue
+- [x] Geniffy is used in the core flow, with links to the files above
+- [x] The 3-minute video and live app are linked
+- [x] `backend/.env.example` is included and no keys are committed
+- [x] Zero-PII scrubber, patient consent gate, and append-only audit log implemented and tested
+- [ ] Add `docs/slides.pdf` if required by your track
+- [ ] Confirm developer feedback form is submitted
+
 ---
 
-## 📡 API Overview
-
-- **Auth & Directory:** `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/abha`, `GET /api/doctors`, `GET /api/hospitals`, `GET /api/health`
-- **Triage & OPD Flow:** `POST /api/triage`, `POST /api/triage/transcribe`, `POST /api/appointments`, `GET /api/appointments`, `POST /api/appointments/{id}/complete`
-- **Pathlab & Documents:** `GET /api/lab-orders`, `POST /api/lab-orders/{id}/complete`, `GET /api/documents/{doc_id}`
-- **Continuity & AI:** `GET /api/patients/{phone}/history`, `POST /api/brief`, `POST /api/check`, `POST /api/continue`, `POST /api/prescription/ocr`, `POST /api/visits`
-- **Memory Vault & Sync:** `GET /api/memory`, `PATCH /api/memory/{memory_id}`, `DELETE /api/memory`, `POST /api/memory-sync/retry`
-- **Medical Reference:** `GET /api/reference/suggest?type=medicine|test|disease&q=...&department=...`, `GET /api/reference/test-template?name=...`
-
----
-
-> **Safety & Deployment Note:** The included accounts, `WBMC-DEMO-*` registration IDs, and auth setup are for a local buildathon demo only. Do not enter real patient information or deploy this MVP as a clinical system. Gemini output and `CURB-65` / catalog references are decision support only and must always be verified by a licensed clinician and authoritative reporting laboratory.
+<p align="center">Built at <a href="https://www.buildathon.studio1hq.com">Buildathon 2026</a> by Studio1 · Memory by <a href="https://geniffy.com">Geniffy</a></p>
