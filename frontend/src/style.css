@@ -3529,6 +3529,82 @@ textarea:focus {
 .abha-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .abha-form input { flex: 1; min-width: 180px; padding: 9px 11px; font-size: 12px; }
 .triage-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.print-action-row { margin-top: 10px; display: flex; justify-content: flex-end; }
+.print-sheet-backdrop { position: fixed; inset: 0; background: rgba(15, 38, 48, 0.55); z-index: 9999; display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; padding: 24px 12px; }
+.print-sheet-modal { width: min(820px, 100%); background: #fff; border-radius: 12px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); overflow: hidden; }
+.print-sheet-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 18px; background: #f3f8fa; border-bottom: 1px solid #dce7eb; }
+.print-sheet-toolbar-actions { display: flex; gap: 8px; }
+.print-sheet { padding: 24px 28px; color: #122630; background: #fff; display: grid; gap: 14px; font-size: 12px; }
+.print-sheet-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid #087e83; padding-bottom: 12px; }
+.print-sheet-brand { display: flex; align-items: center; gap: 12px; }
+.print-sheet-brand img { width: 44px; height: 44px; object-fit: contain; border-radius: 8px; }
+.print-sheet-brand small { text-transform: uppercase; font-size: 10px; font-weight: 700; color: #087e83; letter-spacing: .04em; }
+.print-sheet-brand h2 { margin: 2px 0; font-size: 18px; color: #0f2c38; }
+.print-sheet-brand p { margin: 0; font-size: 10px; color: #4e6976; }
+.print-sheet-id { text-align: right; display: grid; gap: 2px; font-size: 10px; color: #4e6976; }
+.print-sheet-id b { font-size: 13px; color: #087e83; }
+.print-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px 14px; padding: 10px 12px; background: #f7fbfc; border: 1px solid #dce9ed; border-radius: 8px; font-size: 11px; }
+.print-meta-grid .wide { grid-column: 1 / -1; }
+.print-section { display: grid; gap: 6px; }
+.print-section h4 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #087e83; border-bottom: 1px solid #e6eef1; padding-bottom: 3px; }
+.print-section p { margin: 0; line-height: 1.45; }
+.print-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; font-size: 11px; }
+.print-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; }
+.print-table th, .print-table td { border: 1px solid #d5e3e8; padding: 6px 8px; text-align: left; }
+.print-table th { background: #f2f8fa; color: #163744; font-weight: 700; }
+.print-bullets { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.print-referral-box { padding: 8px 10px; background: #fff9eb; border: 1px solid #f0dcad; border-radius: 6px; }
+.print-lab-block { display: grid; gap: 6px; margin-bottom: 8px; }
+.print-sheet-footer { border-top: 1px solid #dce7eb; padding-top: 10px; display: grid; gap: 10px; font-size: 10px; color: #4e6976; }
+.print-plate-note { margin: 0; padding: 7px 10px; background: #f5fafb; border-left: 3px solid #087e83; color: #163744; }
+.print-signatures { display: flex; justify-content: space-between; gap: 12px; padding-top: 14px; font-weight: 600; }
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+@media print {
+  html, body, #root {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  body:has(.print-sheet-backdrop) .app-shell > :not(.print-sheet-backdrop),
+  body:has(.print-sheet-backdrop) .document-modal-backdrop,
+  body:has(.print-sheet-backdrop) .toast,
+  .print-sheet-toolbar {
+    display: none !important;
+  }
+  .print-sheet-backdrop {
+    position: static !important;
+    display: block !important;
+    background: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    inset: auto !important;
+  }
+  .print-sheet-modal {
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+  }
+  .print-sheet {
+    padding: 0 !important;
+    gap: 10px !important;
+    font-size: 11px !important;
+  }
+  .print-sheet-header {
+    padding-bottom: 8px !important;
+  }
+  .print-section, .print-lab-block, .print-sheet-footer, .print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
 .corner-staff-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #cce3e6; background: #f2f9fa; color: #087e83; font-size: 11px; font-weight: 700; cursor: pointer; transition: .15s; }
 .corner-staff-button:hover { background: #e5f4f5; border-color: #087e83; }
 .inline-staff-icon { display: inline; vertical-align: -2px; color: #087e83; margin-right: 4px; }

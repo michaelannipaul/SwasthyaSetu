@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity, AlertCircle, CheckCircle2, Clock3, Download, FileText, Image as ImageIcon,
   HeartPulse, Hospital, Languages, LoaderCircle, LockKeyhole, LogOut, Menu, Mic,
-  RefreshCw, ShieldCheck, Square, Stethoscope, Trash2, Upload, UserRound, X,
+  Printer, RefreshCw, ShieldCheck, Square, Stethoscope, Trash2, Upload, UserRound, X,
 } from "lucide-react";
 import { apiError } from "./apiError.js";
 import {
@@ -82,6 +82,12 @@ const TEXT = {
     voiceTranscribing: "Transcribing...",
     voiceUnsupported: "Microphone recording is not supported in this browser.",
     voiceDenied: "Allow microphone access to speak your symptoms.",
+    printPrescription: "Print prescription",
+    printLabReport: "Print lab report",
+    printNow: "Print / Save PDF",
+    govtOpdHeader: "Government OPD Clinical Prescription",
+    govtLabHeader: "Government Pathlab Diagnostic Report",
+    physicalPlateNote: "Softcopy reports & attachments are available in the portal. Physical X-ray / imaging plates (if applicable) must be collected from the hospital Pathlab counter.",
     referralSpecialist: "Target specialist", anySpecialist: "Any available specialist in department",
     clinicalSupportNote: "Clinical decision support — verify with clinician judgment.",
     specialistExam: "Specialist examination", briefLensSuffix: "Brief",
@@ -206,6 +212,12 @@ const TEXT = {
     voiceTranscribing: "শোনা হচ্ছে...",
     voiceUnsupported: "এই ব্রাউজারে মাইক্রোফোন রেকর্ডিং সমর্থিত নয়।",
     voiceDenied: "উপসর্গ বলার জন্য মাইক্রোফোনের অনুমতি দিন।",
+    printPrescription: "প্রেসক্রিপশন প্রিন্ট করুন",
+    printLabReport: "ল্যাব রিপোর্ট প্রিন্ট করুন",
+    printNow: "প্রিন্ট / PDF সংরক্ষণ",
+    govtOpdHeader: "সরকারি OPD ক্লিনিক্যাল প্রেসক্রিপশন",
+    govtLabHeader: "সরকারি প্যাথল্যাব ডায়াগনস্টিক রিপোর্ট",
+    physicalPlateNote: "সফটকপি রিপোর্ট পোর্টালে সংরক্ষিত আছে। প্রয়োজনে ফিজিক্যাল এক্স-রে / ইমেজিং প্লেট হাসপাতালের প্যাথল্যাব কাউন্টার থেকে সংগ্রহ করুন।",
     referralSpecialist: "লক্ষ্য বিশেষজ্ঞ", anySpecialist: "বিভাগের যেকোনো উপলব্ধ বিশেষজ্ঞ",
     clinicalSupportNote: "ক্লিনিক্যাল সিদ্ধান্ত সহায়তা — চিকিৎসকের বিচারে যাচাই করুন।",
     specialistExam: "বিশেষজ্ঞ পরীক্ষা", briefLensSuffix: "ব্রিফ",
@@ -355,6 +367,7 @@ export default function App() {
   const [doctorPatientLabOrders, setDoctorPatientLabOrders] = useState([]);
   const [patientHistory, setPatientHistory] = useState(null);
   const [documentPreview, setDocumentPreview] = useState(null);
+  const [printDoc, setPrintDoc] = useState(null);
   const [labOrders, setLabOrders] = useState([]);
   const [nurseStatus, setNurseStatus] = useState("pending");
   const [selectedLabOrder, setSelectedLabOrder] = useState(null);
@@ -1280,13 +1293,13 @@ export default function App() {
               <section className="content-card">
                 <SectionTitle icon={<Clock3 size={20} />} title={t.bookings} />
                 {appointments.filter((item) => item.status === "completed").length
-                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "completed").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div>
+                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "completed").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} onPrint={(docItem) => setPrintDoc({ kind: "prescription", data: docItem })} busy={busy} labOrders={patientLabOrders} />)}</div>
                   : <EmptyState text={t.noBookings} />}
               </section>
               <section className="content-card">
                 <div className="section-head"><div className="head-icon teal"><Activity size={20} /></div><div><h2>{t.labReports}</h2></div><button className="button secondary refresh-button" onClick={() => loadPatientLabOrders().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.refreshLab}</button></div>
                 {patientLabOrders.filter((order) => order.status === "completed").length
-                  ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} />)}</div>
+                  ? <div className="lab-report-list">{patientLabOrders.filter((order) => order.status === "completed").map((order) => <LabReportCard key={order.id} order={order} t={t} onOpenDocument={openDocument} onPrint={(docOrder) => setPrintDoc({ kind: "lab", data: docOrder })} />)}</div>
                   : <EmptyState text={t.noLabReports} />}
               </section>
             </div>}
@@ -1593,6 +1606,12 @@ export default function App() {
         t={t}
         onClose={() => setDocumentPreview(null)}
       />}
+      {printDoc && <PrintDocumentSheet
+        printDoc={printDoc}
+        profile={profile}
+        t={t}
+        onClose={() => setPrintDoc(null)}
+      />}
       <Toast message={toast} onClose={() => setToast("")} />
     </div>
   );
@@ -1717,7 +1736,7 @@ function CatalogInput({ kind, department = "", value, onChange, onSelect, reques
   </div>;
 }
 
-export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, busy, labOrders }) {
+export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, onPrint, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
   const labOrder = labOrders.find((order) => order.appointment_id === appointment.id);
@@ -1761,6 +1780,7 @@ export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument
           </div>;
         })()}
         <DocumentLinks documents={appointment.documents} t={t} onOpenDocument={onOpenDocument} />
+        {onPrint && <div className="print-action-row"><button type="button" className="button secondary" onClick={() => onPrint(appointment)}><Printer size={15} />{t.printPrescription}</button></div>}
       </div>}
     </article>
   );
@@ -1784,7 +1804,7 @@ function LabReportsPanel({ reports, t, onOpenDocument }) {
   </section>;
 }
 
-export function LabReportCard({ order, t, onOpenDocument }) {
+export function LabReportCard({ order, t, onOpenDocument, onPrint }) {
   const details = order.result_details || {};
   const results = Array.isArray(details) ? details : details.results || [];
   const completedTests = Array.isArray(details) ? [] : details.checked_tests || [];
@@ -1811,6 +1831,7 @@ export function LabReportCard({ order, t, onOpenDocument }) {
     {order.nurse_name && <small>{t.nurseName}: {order.nurse_name}</small>}
     {order.completed_at && <small>{new Date(order.completed_at).toLocaleString()}</small>}
     <DocumentLinks documents={order.documents} t={t} onOpenDocument={onOpenDocument} />
+    {onPrint && order.status === "completed" && <div className="print-action-row"><button type="button" className="button secondary" onClick={() => onPrint(order)}><Printer size={15} />{t.printLabReport}</button></div>}
   </article>;
 }
 
@@ -2023,6 +2044,148 @@ function EmptyState({ text }) {
 function Toast({ message, onClose }) {
   if (!message) return null;
   return <div className="toast toast-error" role="status"><AlertCircle size={18} /><span>{message}</span><button onClick={onClose} aria-label="Close notification"><X size={16} /></button></div>;
+}
+
+export function PrintDocumentSheet({ printDoc, profile, t, onClose }) {
+  if (!printDoc) return null;
+  const isPrescription = printDoc.kind === "prescription";
+  const item = printDoc.data || {};
+  const abhaDisplay = profile?.abha_id ? formatAbhaId(profile.abha_id) : "";
+  const doctor = item.completed_by_doctor_profile;
+  const medicines = item.prescription_medicines || [];
+  const orderedTests = item.ordered_tests || [];
+  const examEntries = Object.entries(item.specialist_exam_json || {}).filter(
+    ([, val]) => val !== "" && val !== null && val !== undefined && val !== false
+  );
+  const labDetails = item.result_details || {};
+  const labResults = Array.isArray(labDetails) ? labDetails : labDetails.results || [];
+  const attachments = item.documents || [];
+
+  return <div className="print-sheet-backdrop" role="presentation" onClick={onClose}>
+    <section className="print-sheet-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+      <div className="print-sheet-toolbar">
+        <b>{isPrescription ? t.govtOpdHeader : t.govtLabHeader}</b>
+        <div className="print-sheet-toolbar-actions">
+          <button type="button" className="button primary" onClick={() => window.print()}><Printer size={15} />{t.printNow}</button>
+          <button type="button" className="button secondary" onClick={onClose}><X size={15} />{t.close || "Close"}</button>
+        </div>
+      </div>
+      <article className="print-sheet" id="print-sheet-root">
+        <header className="print-sheet-header">
+          <div className="print-sheet-brand">
+            <img src="/swasthyasetu-logo.png" alt="SwasthyaSetu" />
+            <div>
+              <small>{isPrescription ? t.govtOpdHeader : t.govtLabHeader}</small>
+              <h2>{item.hospital}</h2>
+              <p>SwasthyaSetu · Dept. of Health &amp; Family Welfare (Prototype Template)</p>
+            </div>
+          </div>
+          <div className="print-sheet-id">
+            <b>{isPrescription ? `RX-${item.id}` : `LAB-${item.id}`}</b>
+            <span>{new Date(item.completed_at || item.created_at || Date.now()).toLocaleString()}</span>
+            {isPrescription && <span>{item.department}</span>}
+          </div>
+        </header>
+
+        <section className="print-meta-grid">
+          <div><b>{t.fullName || "Patient"}:</b> {item.patient_name || profile?.display_name}</div>
+          <div><b>{t.phone || "Phone"}:</b> {item.patient_phone || profile?.phone}</div>
+          {abhaDisplay && <div><b>ABHA ID:</b> {abhaDisplay}</div>}
+          {isPrescription && doctor && (
+            <div className="wide">
+              <b>{t.visitDoctor || "Clinician"}:</b> {doctor.full_name} ({doctor.qualifications} · {doctor.designation}) · {doctor.room_label} · {t.regLabel}: {doctor.registration_no} ({doctor.council})
+            </div>
+          )}
+          {!isPrescription && (
+            <>
+              {item.ordered_by_doctor && <div><b>{t.orderedBy}:</b> {item.ordered_by_doctor}</div>}
+              {item.nurse_name && <div><b>{t.nurseName}:</b> {item.nurse_name}</div>}
+            </>
+          )}
+        </section>
+
+        {isPrescription ? <>
+          <section className="print-section">
+            <h4>{t.symptomsCol || "Chief Complaints"} &amp; {t.diagnosisRecorded || "Diagnosis"}</h4>
+            <p><b>{t.symptomsCol}:</b> {item.symptoms_raw}</p>
+            {item.diagnosis && <p><b>{t.diagnosisRecorded}:</b> {item.diagnosis}</p>}
+            {item.doctor_notes && <p><b>{t.doctorNotes}:</b> {item.doctor_notes}</p>}
+          </section>
+
+          {examEntries.length > 0 && <section className="print-section">
+            <h4>{t.specialistExam}</h4>
+            <div className="print-kv-grid">
+              {examEntries.map(([key, val]) => (
+                <div key={key}><span>{key.replace(/_/g, " ")}:</span> <b>{typeof val === "boolean" ? "Yes" : String(val)}</b></div>
+              ))}
+            </div>
+          </section>}
+
+          <section className="print-section">
+            <h4>Rx · {t.prescribedMeds}</h4>
+            {medicines.length ? <table className="print-table">
+              <thead><tr><th>#</th><th>{t.medicineName}</th><th>{t.dose}</th><th>{t.timing}</th><th>{t.duration}</th></tr></thead>
+              <tbody>
+                {medicines.map((med, idx) => (
+                  <tr key={`${med.name}-${idx}`}><td>{idx + 1}</td><td><b>{med.name}</b></td><td>{med.dose || "-"}</td><td>{med.timing || "-"}</td><td>{med.duration || "-"}</td></tr>
+                ))}
+              </tbody>
+            </table> : <p>{t.noPrescription}</p>}
+          </section>
+
+          {item.tests_ordered && orderedTests.length > 0 && <section className="print-section">
+            <h4>{t.orderedTests}</h4>
+            <ul className="print-bullets">
+              {orderedTests.map((test, idx) => <li key={`${test.name}-${idx}`}><b>{test.name}</b>{test.instructions ? ` — ${test.instructions}` : ""}</li>)}
+            </ul>
+          </section>}
+
+          {item.referred && <section className="print-section print-referral-box">
+            <h4>{t.referralBanner}</h4>
+            <p><b>{item.referral_hospital} · {item.referred_to_department || item.referral_department}</b></p>
+            {item.referred_to_doctor_profile && <p>{item.referred_to_doctor_profile.full_name} ({item.referred_to_doctor_profile.qualifications}) · {item.referred_to_doctor_profile.opd_schedule} · {item.referred_to_doctor_profile.room_label}</p>}
+            <p>{item.referral_reason}</p>
+          </section>}
+        </> : <>
+          {item.result_summary && <section className="print-section">
+            <h4>{t.resultSummary || "Result Summary"}</h4>
+            <p>{item.result_summary}</p>
+          </section>}
+
+          <section className="print-section">
+            <h4>{t.labReports}</h4>
+            {labResults.map((res, idx) => <div className="print-lab-block" key={`${res.test_name}-${idx}`}>
+              <b>{res.test_name}</b>
+              {res.parameters?.length ? <table className="print-table">
+                <thead><tr><th>Parameter</th><th>Value</th><th>Unit</th><th>{t.referenceRange}</th><th>Flag</th></tr></thead>
+                <tbody>
+                  {res.parameters.map((p, pIdx) => (
+                    <tr key={`${p.name}-${pIdx}`}><td>{p.name}</td><td><b>{p.value || "-"}</b></td><td>{p.unit || "-"}</td><td>{p.reference_range || "-"}</td><td>{(p.flag || "info").toUpperCase()}</td></tr>
+                  ))}
+                </tbody>
+              </table> : <p>{[res.value, res.unit, res.reference_range && `${t.referenceRange}: ${res.reference_range}`].filter(Boolean).join(" · ")}</p>}
+              {[res.findings, res.impression, res.recommendation].filter(Boolean).map((note, nIdx) => <p key={nIdx}>{note}</p>)}
+            </div>)}
+          </section>
+        </>}
+
+        {attachments.length > 0 && <section className="print-section">
+          <h4>{t.documents} (Softcopy in Portal)</h4>
+          <ul className="print-bullets">
+            {attachments.map((doc) => <li key={doc.id}>{doc.filename} ({doc.content_type})</li>)}
+          </ul>
+        </section>}
+
+        <footer className="print-sheet-footer">
+          <p className="print-plate-note">{t.physicalPlateNote}</p>
+          <div className="print-signatures">
+            <span>Self-printable from SwasthyaSetu Portal · Decision-support template</span>
+            <span>Authorised Signatory ({isPrescription ? (doctor?.full_name || "OPD Clinician") : (item.nurse_name || "Pathlab Verifier")})</span>
+          </div>
+        </footer>
+      </article>
+    </section>
+  </div>;
 }
 
 function DoctorLetterhead({ doctor, t }) {

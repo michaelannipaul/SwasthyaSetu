@@ -322,3 +322,102 @@ test("specialistExamConfig computes CURB-65 tiers and handles department fallbac
     await vite.close();
   }
 });
+
+test("PrintDocumentSheet renders structured Government OPD prescription and Pathlab report templates", async () => {
+  const vite = await createServer({
+    configFile: fileURLToPath(new URL("../vite.config.js", import.meta.url)),
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+  try {
+    const { PrintDocumentSheet } = await vite.ssrLoadModule("/src/App.jsx");
+    const t = {
+      govtOpdHeader: "Government OPD Clinical Prescription",
+      govtLabHeader: "Government Pathlab Diagnostic Report",
+      printNow: "Print / Save PDF",
+      close: "Close",
+      fullName: "Full name",
+      phone: "Phone number",
+      visitDoctor: "Doctor",
+      regLabel: "Reg",
+      symptomsCol: "Symptoms",
+      diagnosisRecorded: "Diagnosis",
+      doctorNotes: "Doctor notes",
+      specialistExam: "Specialist examination",
+      prescribedMeds: "Medicines",
+      medicineName: "Medicine name",
+      dose: "Dose",
+      timing: "Timing",
+      duration: "Duration",
+      noPrescription: "None",
+      orderedTests: "Ordered tests",
+      referralBanner: "Referral",
+      resultSummary: "Result summary",
+      labReports: "Lab reports",
+      referenceRange: "Reference range",
+      documents: "Documents",
+      orderedBy: "Ordered by",
+      nurseName: "Pathlab staff",
+      physicalPlateNote: "Physical X-ray / imaging plates must be collected from the hospital Pathlab counter.",
+    };
+
+    const rxHtml = renderToStaticMarkup(React.createElement(PrintDocumentSheet, {
+      printDoc: {
+        kind: "prescription",
+        data: {
+          id: 42,
+          hospital: "Burdwan District Hospital",
+          department: "Pulmonary Medicine",
+          patient_name: "Rahul Das",
+          patient_phone: "9000000001",
+          symptoms_raw: "Fever and cough",
+          diagnosis: "Community-acquired pneumonia",
+          prescription_medicines: [{ name: "Azithromycin", dose: "500 mg", timing: "OD", duration: "5 days" }],
+          ordered_tests: [],
+          documents: [{ id: 1, filename: "rx.pdf", content_type: "application/pdf" }],
+        },
+      },
+      profile: { display_name: "Rahul Das", phone: "9000000001", abha_id: "91123456789012" },
+      t,
+      onClose: () => {},
+    }));
+    assert.match(rxHtml, /Government OPD Clinical Prescription/);
+    assert.match(rxHtml, /RX-42/);
+    assert.match(rxHtml, /91-1234-5678-9012/);
+    assert.match(rxHtml, /Azithromycin/);
+    assert.match(rxHtml, /Physical X-ray/);
+
+    const labHtml = renderToStaticMarkup(React.createElement(PrintDocumentSheet, {
+      printDoc: {
+        kind: "lab",
+        data: {
+          id: 19,
+          hospital: "Burdwan District Hospital",
+          patient_name: "Rahul Das",
+          patient_phone: "9000000001",
+          ordered_by_doctor: "Dr. Arindam Sen",
+          nurse_name: "Priya Das",
+          result_summary: "Mild leukocytosis",
+          result_details: {
+            results: [{
+              test_name: "CBC",
+              parameters: [{ name: "WBC", value: "12400", unit: "/cumm", reference_range: "4000-11000", flag: "high" }],
+            }],
+          },
+          documents: [{ id: 2, filename: "xray-plate.png", content_type: "image/png" }],
+        },
+      },
+      profile: { display_name: "Rahul Das", phone: "9000000001" },
+      t,
+      onClose: () => {},
+    }));
+    assert.match(labHtml, /Government Pathlab Diagnostic Report/);
+    assert.match(labHtml, /LAB-19/);
+    assert.match(labHtml, /WBC/);
+    assert.match(labHtml, /12400/);
+    assert.match(labHtml, /xray-plate\.png/);
+  } finally {
+    await vite.close();
+  }
+});
