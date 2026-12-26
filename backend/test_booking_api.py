@@ -941,3 +941,120 @@ def test_department_isolated_queue_specialist_exam_and_brief_lens(monkeypatch):
         headers=nurse_headers,
         params={"hospital": "SSKM Hospital Kolkata"},
     ).status_code == 403
+
+
+def test_zero_pii_scrubber_redacts_abha_phone_and_email():
+    import memory
+
+    raw = (
+        "Patient ABHA 12-3456-7890-1234, phone +91 9876543210, alt 9000000001, "
+        "email rahul.das@example.com presented with fever and cough."
+    )
+    scrubbed = memory.scrub_pii_for_memory(raw)
+    assert "12-3456-7890-1234" not in scrubbed
+    assert "9876543210" not in scrubbed
+    assert "9000000001" not in scrubbed
+    assert "rahul.das@example.com" not in scrubbed
+    assert "[REDACTED-ABHA]" in scrubbed
+    assert "[REDACTED-PHONE]" in scrubbed
+    assert "[REDACTED-EMAIL]" in scrubbed
+    assert "fever and cough" in scrubbed
+
+
+def test_patient_consent_gate_blocks_doctor_reads_and_logs_audit_trail(monkeypatch):
+    monkeypatch.setattr(
+        main.ai,
+        "generate_brief",
+        lambda *args, **kwargs: {"allergies": [], "summary": "Brief"},
+    )
+    monkeypatch.setattr(main, "get_context", lambda space_id: [])
+    patient_headers = {"Authorization": "Bearer {}".format(_token("rahul_das"))}
+    doctor_headers = {"Authorization": "Bearer {}".format(_token("dr_burdwan"))}
+
+    appointment = client.post(
+        "/api/appointments",
+        headers=patient_headers,
+        json={
+            "hospital": "Burdwan District Hospital",
+            "department": "General Medicine",
+            "symptoms_raw": "Persistent headache",
+            "extracted_keywords": ["headache"],
+            "triage_summary": "General medicine review.",
+        },
+    )
+    assert appointment.status_code == 201
+    appt_id = appointment.json()["id"]
+    assert appointment.json()["history_access_consent"] is True
+
+    # Patient revokes read consent for this appointment.
+    revoke = client.patch(
+        "/api/appointments/{}/consent".format(appt_id),
+        headers=patient_headers,
+        json={"granted": False},
+    )
+    assert revoke.status_code == 200
+    assert revoke.json()["history_access_consent"] is False
+
+    # Doctor is blocked (403) from both brief and history.
+    blocked_brief = client.post(
+        "/api/brief",
+        headers=doctor_headers,
+        json={
+            "reason": "Persistent headache",
+            "hospital": "Burdwan District Hospital",
+            "language": "en",
+            "patient_username": "rahul_das",
+            "appointment_id": appt_id,
+        },
+    )
+    assert blocked_brief.status_code == 403
+    assert "consent" in blocked_brief.json()["detail"].lower()
+
+    blocked_history = client.get(
+        "/api/patients/9000000001/history",
+        headers=doctor_headers,
+    )
+    assert blocked_history.status_code == 403
+
+    # Patient restores consent; doctor reads succeed again.
+    grant = client.patch(
+        "/api/appointments/{}/consent".format(appt_id),
+        headers=patient_headers,
+        json={"granted": True},
+    )
+    assert grant.status_code == 200
+    assert grant.json()["history_access_consent"] is True
+
+    allowed_brief = client.post(
+        "/api/brief",
+        headers=doctor_headers,
+        json={
+            "reason": "Persistent headache",
+            "hospital": "Burdwan District Hospital",
+            "language": "en",
+            "patient_username": "rahul_das",
+            "appointment_id": appt_id,
+        },
+    )
+    assert allowed_brief.status_code == 200
+
+    allowed_history = client.get(
+        "/api/patients/9000000001/history",
+        headers=doctor_headers,
+    )
+    assert allowed_history.status_code == 200
+
+    # Doctor cannot view patient's private audit log.
+    assert client.get("/api/audit-logs", headers=doctor_headers).status_code == 403
+
+    # Patient audit log records consent changes and both blocked and allowed reads.
+    audit_res = client.get("/api/audit-logs", headers=patient_headers)
+    assert audit_res.status_code == 200
+    logs = audit_res.json()["audit_logs"]
+    actions = {entry["action"] for entry in logs}
+    assert {"consent_revoked", "consent_granted", "brief_view", "history_view"}.issubset(actions)
+    assert any(entry["action"] == "brief_view" and bool(entry["allowed"]) is False for entry in logs)
+    assert any(entry["action"] == "brief_view" and bool(entry["allowed"]) is True for entry in logs)
+    assert any(entry["action"] == "history_view" and bool(entry["allowed"]) is False for entry in logs)
+    assert any(entry["action"] == "history_view" and bool(entry["allowed"]) is True for entry in logs)
+

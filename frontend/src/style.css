@@ -3605,6 +3605,21 @@ textarea:focus {
     page-break-inside: avoid;
   }
 }
+.consent-control-row { margin-top: 8px; padding: 8px 10px; border-radius: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; }
+.consent-control-row > span { display: inline-flex; align-items: center; gap: 6px; }
+.consent-control-row.granted { background: #ecf8f2; border: 1px solid #c2e6d3; color: #166a3c; }
+.consent-control-row.revoked { background: #fff0f0; border: 1px solid #f4c2c2; color: #a12626; }
+.zero-pii-banner { display: flex; align-items: center; gap: 6px; padding: 8px 10px; margin: 0 0 10px; border-radius: 8px; background: #edf7f8; border: 1px solid #c6e5e8; color: #0b656a; font-size: 10px; font-weight: 600; }
+.audit-log-panel { margin-top: 14px; padding: 10px 12px; border: 1px solid #dce7eb; border-radius: 9px; background: #f8fbfc; display: grid; gap: 8px; }
+.audit-log-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #163744; }
+.audit-log-list { display: grid; gap: 5px; max-height: 180px; overflow-y: auto; }
+.audit-log-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: #fff; border: 1px solid #e3edf0; font-size: 10px; }
+.audit-log-row > div { display: grid; gap: 1px; }
+.audit-log-row span { color: #566d79; }
+.audit-pill { padding: 2px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; }
+.audit-pill.allowed { background: #e3f5ec; color: #166a3c; }
+.audit-pill.blocked { background: #fdeaea; color: #a62626; }
+.audit-empty { color: #677d88; font-size: 10px; }
 .corner-staff-button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid #cce3e6; background: #f2f9fa; color: #087e83; font-size: 11px; font-weight: 700; cursor: pointer; transition: .15s; }
 .corner-staff-button:hover { background: #e5f4f5; border-color: #087e83; }
 .inline-staff-icon { display: inline; vertical-align: -2px; color: #087e83; margin-right: 4px; }

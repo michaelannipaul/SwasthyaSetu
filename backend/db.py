@@ -235,7 +235,20 @@ def _initialize_database() -> None:
                 assigned_doctor_phone VARCHAR(15),
                 referred_to_department TEXT,
                 referred_to_doctor_phone VARCHAR(15),
-                specialist_exam_json JSONB
+                specialist_exam_json JSONB,
+                history_access_consent BOOLEAN NOT NULL DEFAULT TRUE
+            )""",
+            """CREATE TABLE IF NOT EXISTS clinical_audit_logs (
+                id SERIAL PRIMARY KEY,
+                patient_phone TEXT NOT NULL,
+                actor_user_id TEXT NOT NULL,
+                actor_name TEXT NOT NULL,
+                actor_role TEXT NOT NULL,
+                hospital TEXT,
+                action TEXT NOT NULL,
+                allowed BOOLEAN NOT NULL DEFAULT TRUE,
+                detail TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
             """CREATE TABLE IF NOT EXISTS doctor_profiles (
                 phone VARCHAR(15) PRIMARY KEY,
@@ -345,7 +358,20 @@ def _initialize_database() -> None:
                 assigned_doctor_phone TEXT,
                 referred_to_department TEXT,
                 referred_to_doctor_phone TEXT,
-                specialist_exam_json TEXT
+                specialist_exam_json TEXT,
+                history_access_consent INTEGER NOT NULL DEFAULT 1
+            )""",
+            """CREATE TABLE IF NOT EXISTS clinical_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                patient_phone TEXT NOT NULL,
+                actor_user_id TEXT NOT NULL,
+                actor_name TEXT NOT NULL,
+                actor_role TEXT NOT NULL,
+                hospital TEXT,
+                action TEXT NOT NULL,
+                allowed INTEGER NOT NULL DEFAULT 1,
+                detail TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""",
             """CREATE TABLE IF NOT EXISTS doctor_profiles (
                 phone TEXT PRIMARY KEY,
@@ -438,6 +464,7 @@ def _initialize_database() -> None:
                 ("appointments", "referred_to_department", "TEXT"),
                 ("appointments", "referred_to_doctor_phone", "VARCHAR(15)"),
                 ("appointments", "specialist_exam_json", "JSONB"),
+                ("appointments", "history_access_consent", "BOOLEAN NOT NULL DEFAULT TRUE"),
                 ("memory_sync_outbox", "idempotency_key", "TEXT"),
                 ("memory_sync_outbox", "patient_phone", "TEXT"),
                 ("memory_sync_outbox", "geniffy_space_id", "TEXT"),
@@ -589,6 +616,7 @@ def _initialize_database() -> None:
                     "referred_to_department": "TEXT",
                     "referred_to_doctor_phone": "TEXT",
                     "specialist_exam_json": "TEXT",
+                    "history_access_consent": "INTEGER NOT NULL DEFAULT 1",
                 },
             }
             for table, columns in migrations.items():
@@ -1545,3 +1573,62 @@ def remove_legacy_user_by_name(full_name: str) -> int:
         (target,),
     )
     return removed
+
+
+def set_appointment_consent(appointment_id: int, granted: bool) -> Optional[Dict[str, Any]]:
+    """Update patient read-consent flag for a booked appointment."""
+    value = bool(granted) if DATABASE_URL else int(bool(granted))
+    execute(
+        "UPDATE appointments SET history_access_consent = ? WHERE id = ?",
+        (value, appointment_id),
+    )
+    return get_appointment(appointment_id)
+
+
+def record_audit_log(
+    patient_phone: str,
+    actor_user_id: str,
+    actor_name: str,
+    actor_role: str,
+    hospital: Optional[str],
+    action: str,
+    allowed: bool,
+    detail: Optional[str] = None,
+) -> None:
+    """Append an access audit entry for patient transparency."""
+    if not _initialized:
+        initialize_database()
+    allowed_value = bool(allowed) if DATABASE_URL else int(bool(allowed))
+    execute(
+        """INSERT INTO clinical_audit_logs
+           (patient_phone, actor_user_id, actor_name, actor_role, hospital, action, allowed, detail)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            patient_phone,
+            actor_user_id,
+            actor_name,
+            actor_role,
+            hospital,
+            action,
+            allowed_value,
+            detail,
+        ),
+    )
+
+
+def list_audit_logs(patient_phone: str, limit: int = 30) -> List[Dict[str, Any]]:
+    rows = fetch_all(
+        "SELECT id, patient_phone, actor_user_id, actor_name, actor_role, hospital, "
+        "action, allowed, detail, created_at FROM clinical_audit_logs "
+        "WHERE patient_phone = ? ORDER BY id DESC LIMIT ?",
+        (patient_phone, max(1, min(int(limit), 100))),
+    )
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["allowed"] = bool(item.get("allowed"))
+        created_at = item.get("created_at")
+        if hasattr(created_at, "isoformat"):
+            item["created_at"] = created_at.isoformat()
+        result.append(item)
+    return result

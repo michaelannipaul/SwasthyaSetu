@@ -368,6 +368,10 @@ ALLOWED_AUDIO_TYPES = {
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 
+class ConsentToggleRequest(BaseModel):
+    granted: bool
+
+
 class LinkAbhaRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -634,6 +638,11 @@ def _appointment_response(
             result[field] = []
     result["tests_ordered"] = bool(result.get("tests_ordered"))
     result["referred"] = bool(result.get("referred"))
+    result["history_access_consent"] = bool(
+        result.get("history_access_consent")
+        if result.get("history_access_consent") is not None
+        else True
+    )
     raw_exam = result.get("specialist_exam_json")
     if isinstance(raw_exam, str):
         try:
@@ -844,6 +853,36 @@ def _authorized_doctor_patient(
     patient = db.get_user(patient_username)
     if not patient:
         raise HTTPException(status_code=404, detail="Patient account not found.")
+    consent_granted = bool(
+        appointment.get("history_access_consent")
+        if appointment.get("history_access_consent") is not None
+        else True
+    )
+    if not consent_granted:
+        db.record_audit_log(
+            patient_phone=patient["phone"],
+            actor_user_id=user["user_id"],
+            actor_name=user["display_name"],
+            actor_role=user["role"],
+            hospital=user.get("hospital"),
+            action="brief_view",
+            allowed=False,
+            detail=f"Blocked: consent revoked for appointment #{appointment_id}",
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Patient has not consented to share past records for this visit.",
+        )
+    db.record_audit_log(
+        patient_phone=patient["phone"],
+        actor_user_id=user["user_id"],
+        actor_name=user["display_name"],
+        actor_role=user["role"],
+        hospital=user.get("hospital"),
+        action="brief_view",
+        allowed=True,
+        detail=f"Viewed 30s brief for appointment #{appointment_id}",
+    )
     return patient
 
 
@@ -1341,6 +1380,38 @@ def appointments(
     }
 
 
+@app.patch("/api/appointments/{appointment_id}/consent")
+def update_appointment_consent(
+    appointment_id: int,
+    request: ConsentToggleRequest,
+    user: Dict[str, Any] = Depends(current_user),
+) -> Dict[str, Any]:
+    _require_role(user, "patient")
+    appointment = db.get_appointment(appointment_id)
+    if not appointment:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    if appointment["patient_username"] != user["user_id"]:
+        raise HTTPException(status_code=403, detail="You can only manage consent for your own visits.")
+    updated = db.set_appointment_consent(appointment_id, request.granted)
+    db.record_audit_log(
+        patient_phone=user["phone"],
+        actor_user_id=user["user_id"],
+        actor_name=user["display_name"],
+        actor_role=user["role"],
+        hospital=appointment["hospital"],
+        action="consent_granted" if request.granted else "consent_revoked",
+        allowed=request.granted,
+        detail=f"Appointment #{appointment_id} ({appointment['department']})",
+    )
+    return _appointment_response(updated or appointment)
+
+
+@app.get("/api/audit-logs")
+def audit_logs(user: Dict[str, Any] = Depends(current_user)) -> Dict[str, List[Dict[str, Any]]]:
+    _require_role(user, "patient")
+    return {"audit_logs": db.list_audit_logs(user["phone"], limit=30)}
+
+
 @app.get("/api/patients/{patient_phone}/history")
 async def patient_history(
     patient_phone: str,
@@ -1364,6 +1435,39 @@ async def patient_history(
         )
         if not visits_at_hospital:
             raise HTTPException(status_code=403, detail="This patient is outside your care.")
+        has_consent = any(
+            bool(
+                visit.get("history_access_consent")
+                if visit.get("history_access_consent") is not None
+                else True
+            )
+            for visit in visits_at_hospital
+        )
+        if not has_consent:
+            db.record_audit_log(
+                patient_phone=normalized_phone,
+                actor_user_id=user["user_id"],
+                actor_name=user["display_name"],
+                actor_role=user["role"],
+                hospital=user.get("hospital"),
+                action="history_view",
+                allowed=False,
+                detail="Blocked: patient revoked past-record consent",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Patient has not consented to share past records for this visit.",
+            )
+        db.record_audit_log(
+            patient_phone=normalized_phone,
+            actor_user_id=user["user_id"],
+            actor_name=user["display_name"],
+            actor_role=user["role"],
+            hospital=user.get("hospital"),
+            action="history_view",
+            allowed=True,
+            detail="Viewed clinical history",
+        )
     else:
         raise HTTPException(status_code=403, detail="This action is not available for your account role.")
 

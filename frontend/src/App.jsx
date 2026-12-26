@@ -88,6 +88,13 @@ const TEXT = {
     govtOpdHeader: "Government OPD Clinical Prescription",
     govtLabHeader: "Government Pathlab Diagnostic Report",
     physicalPlateNote: "Softcopy reports & attachments are available in the portal. Physical X-ray / imaging plates (if applicable) must be collected from the hospital Pathlab counter.",
+    consentGranted: "Past records shared with doctor",
+    consentRevoked: "Past records locked (doctor blocked)",
+    revokeAccess: "Lock records",
+    grantAccess: "Allow access",
+    auditLogTitle: "Record Access Audit Log",
+    auditLogEmpty: "No clinician access events recorded yet.",
+    zeroPiiNote: "Zero-PII Geniffy Space: login credentials, phone numbers & ABHA IDs never leave the primary DB.",
     referralSpecialist: "Target specialist", anySpecialist: "Any available specialist in department",
     clinicalSupportNote: "Clinical decision support — verify with clinician judgment.",
     specialistExam: "Specialist examination", briefLensSuffix: "Brief",
@@ -218,6 +225,13 @@ const TEXT = {
     govtOpdHeader: "সরকারি OPD ক্লিনিক্যাল প্রেসক্রিপশন",
     govtLabHeader: "সরকারি প্যাথল্যাব ডায়াগনস্টিক রিপোর্ট",
     physicalPlateNote: "সফটকপি রিপোর্ট পোর্টালে সংরক্ষিত আছে। প্রয়োজনে ফিজিক্যাল এক্স-রে / ইমেজিং প্লেট হাসপাতালের প্যাথল্যাব কাউন্টার থেকে সংগ্রহ করুন।",
+    consentGranted: "পূর্ববর্তী রেকর্ড ডাক্তারের সাথে শেয়ার করা আছে",
+    consentRevoked: "পূর্ববর্তী রেকর্ড লক করা (ডাক্তার দেখতে পারবেন না)",
+    revokeAccess: "রেকর্ড লক করুন",
+    grantAccess: "অনুমতি দিন",
+    auditLogTitle: "রেকর্ড অ্যাক্সেস অডিট লগ",
+    auditLogEmpty: "এখনও কোনো অ্যাক্সেস রেকর্ড নেই।",
+    zeroPiiNote: "জিরো-PII Geniffy স্পেস: পাসওয়ার্ড, ফোন নম্বর ও ABHA আইডি কখনোই Geniffy-তে পাঠানো হয় না।",
     referralSpecialist: "লক্ষ্য বিশেষজ্ঞ", anySpecialist: "বিভাগের যেকোনো উপলব্ধ বিশেষজ্ঞ",
     clinicalSupportNote: "ক্লিনিক্যাল সিদ্ধান্ত সহায়তা — চিকিৎসকের বিচারে যাচাই করুন।",
     specialistExam: "বিশেষজ্ঞ পরীক্ষা", briefLensSuffix: "ব্রিফ",
@@ -363,6 +377,7 @@ export default function App() {
   const [selectedDoctorPhone, setSelectedDoctorPhone] = useState("");
   const [appointments, setAppointments] = useState([]);
   const [memories, setMemories] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [patientLabOrders, setPatientLabOrders] = useState([]);
   const [doctorPatientLabOrders, setDoctorPatientLabOrders] = useState([]);
   const [patientHistory, setPatientHistory] = useState(null);
@@ -469,6 +484,31 @@ export default function App() {
     setMemories(data.memories || []);
   }, [request]);
 
+  const loadAuditLogs = useCallback(async () => {
+    const data = await request("/api/audit-logs");
+    setAuditLogs(data.audit_logs || []);
+  }, [request]);
+
+  async function toggleAppointmentConsent(appointment) {
+    const nextGranted = !(appointment.history_access_consent !== false);
+    setBusy(`consent-${appointment.id}`);
+    try {
+      const updated = await request(`/api/appointments/${appointment.id}/consent`, {
+        method: "PATCH",
+        body: JSON.stringify({ granted: nextGranted }),
+      });
+      setAppointments((prev) => prev.map((item) => (item.id === appointment.id ? updated : item)));
+      setToast(nextGranted
+        ? (language === "bn" ? "ডাক্তারের জন্য পূর্ববর্তী রেকর্ড খুলে দেওয়া হয়েছে।" : "Doctor access granted for past records.")
+        : (language === "bn" ? "পূর্ববর্তী রেকর্ড লক করা হয়েছে।" : "Past records locked from doctor."));
+      await loadAuditLogs();
+    } catch (error) {
+      setToast(error.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
   const loadPatientHistory = useCallback(async () => {
     if (profile?.role !== "patient" || !profile.phone) return;
     const data = await request(`/api/patients/${encodeURIComponent(profile.phone)}/history`);
@@ -494,12 +534,13 @@ export default function App() {
       loadMemories().catch((error) => setToast(error.message));
       loadPatientLabOrders().catch((error) => setToast(error.message));
       loadPatientHistory().catch((error) => setToast(error.message));
+      loadAuditLogs().catch(() => {});
     } else if (profile.role === "doctor") {
       loadAppointments().catch((error) => setToast(error.message));
     } else if (profile.role === "nurse") {
       loadNurseLabOrders().catch((error) => setToast(error.message));
     }
-  }, [profile, loadAppointments, loadMemories, loadPatientLabOrders, loadPatientHistory, loadNurseLabOrders]);
+  }, [profile, loadAppointments, loadMemories, loadPatientLabOrders, loadPatientHistory, loadAuditLogs, loadNurseLabOrders]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -1285,7 +1326,7 @@ export default function App() {
               <section className="content-card">
                 <SectionTitle icon={<Clock3 size={20} />} title={t.upcomingVisits} />
                 {appointments.filter((item) => item.status === "booked").length
-                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "booked").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} busy={busy} labOrders={patientLabOrders} />)}</div>
+                  ? <div className="appointment-list">{appointments.filter((item) => item.status === "booked").map((item) => <AppointmentCard key={item.id} appointment={item} t={t} onBookReferred={bookReferral} onOpenDocument={openDocument} onToggleConsent={toggleAppointmentConsent} busy={busy} labOrders={patientLabOrders} />)}</div>
                   : <EmptyState text={t.noUpcomingVisits} />}
               </section>
             </div>}
@@ -1331,7 +1372,25 @@ export default function App() {
                 </form>
               </div>
               <div className="section-head"><div className="head-icon violet"><ShieldCheck size={20} /></div><div><h2>{t.memoryVault}</h2><p>{t.privacyNote}</p></div><button className="button secondary refresh-button" onClick={() => loadMemories().catch((error) => setToast(error.message))}><RefreshCw size={15} />{t.viewMemory}</button></div>
+              <p className="zero-pii-banner"><ShieldCheck size={14} /> {t.zeroPiiNote}</p>
               {memories.length ? <div className="memory-list">{memories.map((item, index) => <article className="memory-row" key={item.id ?? index}><div className="memory-dot"><Activity size={15} /></div><div className="memory-body"><p>{item.text || item.content || item.fact || item.statement || JSON.stringify(item)}</p><div className="memory-meta">{item.date && <span>{item.date}</span>}{item.status && <span>{item.status}</span>}</div></div></article>)}</div> : <EmptyState text={memories.length === 0 ? t.noMemories : t.loading} />}
+              <div className="audit-log-panel">
+                <div className="audit-log-head">
+                  <b>{t.auditLogTitle}</b>
+                  <button type="button" className="text-button" onClick={() => loadAuditLogs().catch(() => {})}><RefreshCw size={13} /></button>
+                </div>
+                {auditLogs.length ? <div className="audit-log-list">
+                  {auditLogs.slice(0, 8).map((entry) => (
+                    <div className={`audit-log-row ${entry.allowed ? "allowed" : "blocked"}`} key={entry.id}>
+                      <div>
+                        <b>{entry.actor_name}</b>
+                        <span>{entry.action.replace(/_/g, " ")}{entry.hospital ? ` · ${entry.hospital}` : ""}</span>
+                      </div>
+                      <span className={`audit-pill ${entry.allowed ? "allowed" : "blocked"}`}>{entry.allowed ? "ALLOWED" : "BLOCKED"}</span>
+                    </div>
+                  ))}
+                </div> : <small className="audit-empty">{t.auditLogEmpty}</small>}
+              </div>
               <div className="forget-zone"><div><b>{t.forget}</b><span>{t.forgetConfirm}</span></div><button className="button danger-outline" onClick={forgetMemory} disabled={busy === "forget"}><Trash2 size={15} />{t.forget}</button></div>
               </section>
             </div>}
@@ -1736,13 +1795,14 @@ function CatalogInput({ kind, department = "", value, onChange, onSelect, reques
   </div>;
 }
 
-export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, onPrint, busy, labOrders }) {
+export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument, onPrint, onToggleConsent, busy, labOrders }) {
   const medicines = appointment.prescription_medicines || [];
   const tests = appointment.ordered_tests || [];
   const labOrder = labOrders.find((order) => order.appointment_id === appointment.id);
   const assignedDoctor = appointment.assigned_doctor_profile;
   const completingDoctor = appointment.completed_by_doctor_profile;
   const referredDoctor = appointment.referred_to_doctor_profile;
+  const consentGranted = appointment.history_access_consent !== false;
   return (
     <article className="appointment-card">
       <div className="appointment-heading">
@@ -1753,6 +1813,19 @@ export function AppointmentCard({ appointment, t, onBookReferred, onOpenDocument
       {assignedDoctor && <p className="assigned-specialist-pill">{assignedDoctor.full_name} · {assignedDoctor.room_label} · {assignedDoctor.opd_schedule}</p>}
       <div className="keyword-list">{(appointment.extracted_keywords || []).map((word) => <span key={word}>{word}</span>)}</div>
       <small>{t.symptomsCol}: {appointment.symptoms_raw}</small>
+      {appointment.status === "booked" && onToggleConsent && (
+        <div className={`consent-control-row ${consentGranted ? "granted" : "revoked"}`}>
+          <span><ShieldCheck size={14} /> {consentGranted ? t.consentGranted : t.consentRevoked}</span>
+          <button
+            type="button"
+            className={`button ${consentGranted ? "secondary" : "primary"}`}
+            disabled={busy === `consent-${appointment.id}`}
+            onClick={() => onToggleConsent(appointment)}
+          >
+            {consentGranted ? t.revokeAccess : t.grantAccess}
+          </button>
+        </div>
+      )}
       {appointment.status === "completed" && <div className="care-card">
         <h3>{t.prescriptionCard}</h3>
         {completingDoctor && <DoctorLetterhead doctor={completingDoctor} t={t} />}

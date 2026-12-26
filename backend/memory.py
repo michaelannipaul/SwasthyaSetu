@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Union
@@ -82,14 +83,35 @@ def recall(user_id: str, cue: str) -> str:
     return text.strip() or "Nothing is known about this patient yet."
 
 
+def scrub_pii_for_memory(text: str) -> str:
+    """Strip phone numbers, 14-digit ABHA IDs, and emails before sending clinical notes to Geniffy."""
+    cleaned = re.sub(
+        r"\b\d{2}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b",
+        "[REDACTED-ABHA]",
+        text,
+    )
+    cleaned = re.sub(
+        r"(?:\+?91[-\s]?)?\b[6-9]\d{9}\b",
+        "[REDACTED-PHONE]",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
+        "[REDACTED-EMAIL]",
+        cleaned,
+    )
+    return cleaned
+
+
 def remember(user_id: str, record_text: str) -> Any:
     if not record_text.strip():
         raise ValueError("A verified clinical record is required.")
+    scrubbed_text = scrub_pii_for_memory(record_text)
     with operation_lock:
         return _call(
             "add memory",
             lambda: space_for(user_id).memories.add(
-                messages=[{"role": "user", "content": record_text}]
+                messages=[{"role": "user", "content": scrubbed_text}]
             ),
         )
 
@@ -97,13 +119,14 @@ def remember(user_id: str, record_text: str) -> Any:
 def correct_memory(user_id: str, memory_id: str, corrected_text: str) -> Any:
     if not corrected_text.strip():
         raise ValueError("A correction is required.")
+    scrubbed_text = scrub_pii_for_memory(corrected_text)
     try:
         normalized_id: Union[int, str] = int(memory_id)
     except (TypeError, ValueError):
         normalized_id = memory_id
     return _call(
         "correct memory",
-        lambda: space_for(user_id).memories.correct(normalized_id, corrected_text),
+        lambda: space_for(user_id).memories.correct(normalized_id, scrubbed_text),
     )
 
 
