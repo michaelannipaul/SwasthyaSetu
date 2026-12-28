@@ -2,7 +2,10 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
-<h1 align="center">SwasthyaSetu</h1>
+<h1 align="center">
+  <img src="frontend/public/swasthyasetu-logo.png" alt="SwasthyaSetu Logo" width="42" height="42" align="absmiddle" />
+  &nbsp;SwasthyaSetu
+</h1>
 
 <p align="center">Bilingual (English / বাংলা) OPD booking and patient-controlled clinical continuity across West Bengal government hospitals — so the next hospital never starts from zero.</p>
 
