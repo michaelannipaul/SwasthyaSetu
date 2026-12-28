@@ -7,10 +7,16 @@
 <p align="center">Bilingual (English / বাংলা) OPD booking and patient-controlled clinical continuity across West Bengal government hospitals — so the next hospital never starts from zero.</p>
 
 <p align="center">
+  <strong>🏆 2nd Prize · Track Winner — Best Impact</strong> · Studio1 Buildathon 2026 Grand Finale
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
+  <img src="https://img.shields.io/badge/Award-2nd%20Prize%20%C2%B7%20Best%20Impact-F59E0B?style=flat-square" alt="2nd Prize Best Impact" />
   <img src="https://img.shields.io/badge/Track-Healthcare-f26a1b?style=flat-square" alt="Healthcare Track" />
   <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
   <img src="https://img.shields.io/badge/Privacy-Zero--PII%20%2B%20Consent%20Gate-087E83?style=flat-square" alt="Zero-PII and Consent Gate" />
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
 </p>
 
 <p align="center">
